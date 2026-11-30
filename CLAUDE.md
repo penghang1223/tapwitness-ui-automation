@@ -8,7 +8,7 @@ TapWitness（见信，`/tw:*` 前缀不变）是一个**以 Claude Code 插件�
 
 仓库内容全部用中文书写；新增正文、文档与诊断信息请保持中文。
 
-`docs/架构设计方案.md` 是按章节编号组织的权威规格书（schema、不变式、风险）。出现歧义时，以该文档为准，而不是 README 措辞或 skill 正文。
+内部架构规格书（§3 契约、§5 schema、§13 不变式等）由维护者单独维护，不随公开仓库分发。仓库内出现歧义时，以 `tw/protocols/` 的协议文件和验收套件为准，而不是 README 措辞或 skill 正文。
 
 ## 命令
 
@@ -89,12 +89,12 @@ claude plugin marketplace add <仓库路径> && claude plugin install tw@tw-mark
 - 分发器与域包不得复述协议内容——只引用协议章节号。协议文件是唯一真相源。
 - 域包阶段指令正文不得出现 `state.json`、`record_state.json`、`dashboard.md`、`.current`。
 - Python 脚本：stdout/stderr 重配置为 UTF-8；路径用 `Path(__file__)` 推导；`yaml.safe_load` 结果做 `isinstance(dict)` 守卫；两个校验器**不得**互相 import。
-- 冻结标识符（命令名、阶段键、产出文件名、状态目录、status/mode 枚举）见 `docs/架构设计方案.md` §3.4——改名会破坏存量接入项目。
+- 冻结标识符（命令名、阶段键、产出文件名、状态目录、status/mode 枚举）由 `tw/protocols/` 与 `tests/acceptance/` 守护——改名会破坏存量接入项目。
 - `plugin.json.version` 是唯一发布开关；涨版本时同步打同版本 git tag。README 的命令数与域包表必须与实际一致（验收套件会检查）。
 - 运行时产物不得入库：`page_cache/`、`storage_state.json`、`.current`。
 
 ## 去哪里查
 
-- `docs/架构设计方案.md` —— 完整规格：§3 契约、§4 运行模型、§5 schema、§6/§7 阶段纪律、§9 域包规则、§10 工具链、§13 不变式、§14 陷阱。
+- `tests/acceptance/` —— 契约与不变式的可执行守护：命令数、协议条款、状态机、宿主适配与反向破坏。
 - `tw/protocols/*` —— 状态、门禁、阶段注册表、断言、用例派生、dump 产物协议。
 - `tests/README.md` —— 套件覆盖了什么，以及**尤其重要的**：哪些仍需人工验证。不要把「仅人工可验」的条目当成已测。

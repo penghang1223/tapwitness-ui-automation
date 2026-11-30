@@ -11,6 +11,6 @@
 
 技术栈相关的录制步骤放在域包的 `workflows/record-driven/` 中。例如 [Playwright 录制阶段](../../packs/playwright-python/workflows/record-driven/stages/)负责该栈的录制、用例派生和执行做法。
 
-`workflow.yaml` 中的 `pack_path` 和域包级 `references` 相对激活域包根目录解析。共用协议引用按 [架构设计方案 §5.6](../../../docs/架构设计方案.md) 解析。
+`workflow.yaml` 中的 `pack_path` 和域包级 `references` 相对激活域包根目录解析。共用协议引用按 [workflow.yaml](workflow.yaml) 与 [录制门禁协议](protocols/gate-protocol.md) 解析。
 
 录制状态保存在宿主项目的 `.claude/record-workflows/`；8 阶段状态保存在 `.claude/workflows/`。有关共用产物校验和反馈工具的范围，见 [工具目录说明](../../tools/README.md)。

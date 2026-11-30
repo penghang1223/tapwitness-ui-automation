@@ -70,7 +70,7 @@ def c_readme_consistency():
 def c_required_files():
     required = [
         ".gitignore", "README.md",
-        "docs/install.md", "docs/使用教程.md", "docs/架构设计方案.md",
+        "docs/install.md", "docs/使用教程.md",
         ".github/ISSUE_TEMPLATE/tw-feedback.yml",
         "tw/protocols/state-protocol.md", "tw/protocols/gate-protocol.md",
         "tw/protocols/stage-registry.md", "tw/protocols/assertion-protocol.md",
@@ -289,11 +289,10 @@ def c_clause_gate_modes():
 
 def c_clause_exit_preserves_bypass():
     gate = read(ROOT / "tw/protocols/gate-protocol.md")
-    spec = read(ROOT / "docs/架构设计方案.md")
     required = ("按 state-protocol §3 重算", "保留已经 skipped 的阶段", "仅当所指阶段为 pending")
-    ok = all(item in gate for item in required) and "保留 skipped 阶段与 bypass 记录" in spec
+    ok = all(item in gate for item in required)
     return ok, ("PASS / 阶段出口重算位置并保留预先跳过的阶段") if ok else \
-        "FAIL / 阶段出口协议或架构规格丢失 bypass 保留规则"
+        "FAIL / 阶段出口协议丢失 bypass 保留规则"
 
 
 def c_clause_pause_types():

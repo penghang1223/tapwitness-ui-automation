@@ -374,7 +374,7 @@ python3 tw/tools/install_host.py --host codex --check
 4. 提交前跑完整验收：`python3 tests/run_acceptance.py --official`。
 5. 提交 PR，说明改动的宿主、协议和验收结果。
 
-开发约定见 [CLAUDE.md](CLAUDE.md)；架构规格以 [docs/架构设计方案.md](docs/架构设计方案.md) 为准。
+开发约定见 [CLAUDE.md](CLAUDE.md)；协议与契约以 `tw/protocols/` 和 `tw/packs/*/pack.yaml` 为准。
 
 ## Feedback
 
