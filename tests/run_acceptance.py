@@ -4,7 +4,9 @@
 import argparse
 import sys
 
-from acceptance import contracts, feedback, official, workflow
+from acceptance import (
+    contracts, feedback, hosts, official, project_init, state_updates, workflow,
+)
 from acceptance.common import ROOT
 
 try:
@@ -16,7 +18,7 @@ except (AttributeError, OSError):
 
 STATIC = [
     ("Phase 0", "manifest JSON 与 license", contracts.c_manifests),
-    ("Phase 2", "31 个 SKILL.md frontmatter 与目录名一致", contracts.c_skill_frontmatter),
+    ("Phase 2", "32 个 SKILL.md frontmatter 与目录名一致", contracts.c_skill_frontmatter),
     ("Phase 8", "README 命令数/域包表与实际一致", contracts.c_readme_consistency),
     ("Phase 1", "§15.1 关键文件清单齐全", contracts.c_required_files),
     ("Phase 1", "JSON 模板与反馈注册表可解析", contracts.c_json_assets),
@@ -36,6 +38,12 @@ STATIC = [
     ("§13", "阶段指令六段结构 + Exit Gate 收束", contracts.c_six_sections),
     ("§13", "4 域包/坑点库；录制子树仅 playwright-python", contracts.c_packs_and_subtree),
     ("Phase 3", "gen_handoff 保留手写/双标记/幂等/--check", contracts.c_handoff),
+    ("宿主", "20+ 宿主注册表与校验器 0 ERROR", hosts.c_host_registry),
+    ("宿主", "宿主适配生成器 --check", hosts.c_gen_host_adapters_check),
+    ("宿主", "AGENTS.md 覆盖 32 命令与调用约定", hosts.c_agents_entry),
+    ("宿主", "3 份宿主清单版本/skills 一致", hosts.c_host_manifests),
+    ("宿主", "技能/协议无 Claude 专属工具名", hosts.c_skill_host_neutral),
+    ("宿主", "项目入口 4 宿主双写且幂等", hosts.c_project_entry_idempotent),
 ]
 
 FIXTURE = [
@@ -45,6 +53,7 @@ FIXTURE = [
     ("§10.3", "无 CWD 工作流目录 → ERROR（禁止回落）", workflow.c_missing_dir_error),
     ("§13", "两套工作流隔离（忽略损坏的录制状态树）", workflow.c_isolation),
     ("Phase 4", "dashboard 缺失 → ERROR", workflow.c_dashboard_missing),
+    ("宿主", "install_host 链接/检查/卸载与 ../../tw 解析", hosts.c_install_host),
 ]
 
 NEGATIVE = [
@@ -60,9 +69,24 @@ NEGATIVE = [
     ("反向", "域包未声明 md → --check-pack --strict 拦截", workflow.c_neg_undeclared_pack_file),
     ("反向", "手写分发器冒用阶段标记 → 覆盖护栏拦截", workflow.c_neg_rogue_dispatchers),
     ("反向", "清单产出与引用漂移 → 拦截", workflow.c_neg_manifest_drift),
+    ("反向", "阶段能力门控拒绝 stub 和缺失文件", workflow.c_stage_capability_checks),
+    ("反向", "内容质量检查报告与严格模式", workflow.c_content_quality_report),
+    ("反向", "宿主清单版本漂移 → 拦截", hosts.c_neg_manifest_drift),
+    ("反向", "AGENTS.md 缺命令 → 拦截", hosts.c_neg_entry_missing_command),
+    ("反向", "skills 出现 Claude 专属工具名 → 拦截", hosts.c_neg_banned_tool),
+    ("初始化", "新测试工程生成与覆盖保护", project_init.c_project_init),
 ]
 
 E2E = [
+    ("状态", "两套状态部分操作与过期摘要", state_updates.c_state_update_actions),
+    ("状态", "两套阶段进入及失败恢复", state_updates.c_state_update_enter),
+    ("状态", "8 阶段完成与失败实际转换", state_updates.c_state_complete_and_fail_8),
+    ("状态", "录制完成、失败与重新审核", state_updates.c_state_complete_failure_record),
+    ("状态", "录制降级、用户返工与上限", state_updates.c_record_completion_safety),
+    ("状态", "完成后未实现阶段保持待启动", state_updates.c_completion_next_stage_capability),
+    ("状态", "两套状态并发竞争与陈旧锁", state_updates.c_state_update_concurrency),
+    ("状态", "状态替换前后故障注入", state_updates.c_state_update_interruption),
+    ("状态", "状态替换前后真实进程退出", state_updates.c_state_update_process_crash),
     ("Phase 9*", "8 阶段 1→9 全流转 9/9 快照全绿", workflow.c_e2e_8_stages),
     ("Phase 9*", "bypass 3 只跳过阶段 2（target_stage-1）", workflow.c_e2e_bypass),
     ("Phase 9*", "审查门三值模型 4 种回写均合法", workflow.c_e2e_tristate),
@@ -73,6 +97,8 @@ E2E = [
 CLAUSES = [
     ("§13", "§4.3 四套 mode 失败分支 6 行齐全", contracts.c_clause_gate_modes),
     ("§13", "§4.4 两类暂停门与 [skip] 语义", contracts.c_clause_pause_types),
+    ("§13", "阶段出口保留预先 bypass 的阶段", contracts.c_clause_exit_preserves_bypass),
+    ("§13", "直接调用阶段的能力门控", contracts.c_clause_stage_capability_gate),
     ("§13", "阶段 1 三道门顺序（协议 + 4 域包）", contracts.c_clause_three_gates_order),
     ("§13", "阶段 4 分级采集 / DOM 冲突对照", contracts.c_clause_stage4_discipline),
     ("§13", "阶段 5/6 探查修复与 flaky 四步", contracts.c_clause_stage5_6_discipline),
@@ -84,10 +110,10 @@ CLAUSES = [
 ]
 
 OFFICIAL = [
-    ("官方", "claude plugin validate 识别 31 skills", official.c_official_validate),
+    ("官方", "claude plugin validate 识别全部 skills", official.c_official_validate),
     ("官方", "validate --profile directory 通过", official.c_official_directory_profile),
     ("官方", "隔离 marketplace add + install（不污染用户配置）", official.c_official_isolated_install),
-    ("官方", "真实 -p 会话可见 31 个命令", official.c_official_session_visibility),
+    ("官方", "真实 -p 会话可见全部命令", official.c_official_session_visibility),
     ("官方", "真实会话执行 /tw:new-feature 并落盘校验", official.c_official_session_new_feature),
 ]
 
@@ -99,6 +125,7 @@ FEEDBACK = [
     ("反馈", "dry-run 实跑：脱敏生效且零外部写", feedback.c_fb_dry_run_sanitizes),
     ("反馈", "auto_submit=false 强制只预览", feedback.c_fb_no_submit_when_disabled),
     ("反馈", "提交结果不明和队列恢复", feedback.c_fb_submit_recovery),
+    ("反馈", "gh 超时与待核对恢复", feedback.c_fb_timeouts),
     ("反馈", "4 份 stage8 指向自动提交通道", feedback.c_fb_pack_stage8_refs),
 ]
 

@@ -72,16 +72,16 @@ description: "[TW 录制阶段{num}] {title}。<触发词：{triggers}>"
 # /tw:{command} — {title}
 
 > 本技能是录制驱动工作流 L0 的薄分发器，只做五步编排；门禁与做法的真相源是录制侧协议与域包指令。
-> 本 plugin 根目录下的 tw/ 子目录（相对本 SKILL.md 为 ../../tw/）；路径不确定就 Glob 搜 **/tw/workflows/record-driven/protocols/gate-protocol.md。
+> 本 plugin 根目录下的 tw/ 子目录（相对本 SKILL.md 为 ../../tw/）；路径不确定就搜索 **/tw/workflows/record-driven/protocols/gate-protocol.md。无斜杠命令的宿主按 tw/protocols/host-protocol.md §2 把本命令解析为读取本 SKILL.md 并执行。
 
 ## Step 1 · Gate Check
-读取 .claude/record-workflows/.current 指向的 feature，打开 .claude/record-workflows/<feature>/record_state.json，按 tw/workflows/record-driven/protocols/gate-protocol.md §2 的四分支校验 current_stage（本命令对应阶段 {num}，状态键 {stage_key}）。{gate_check_extra}
+读取 .claude/record-workflows/.current 指向的 feature，打开 .claude/record-workflows/<feature>/record_state.json，按 tw/workflows/record-driven/protocols/gate-protocol.md §2 的四分支校验 current_stage（本命令对应阶段 {num}，状态键 {stage_key}）；分支 c 的状态写入延后至 Step 3 能力门控通过。{gate_check_extra}
 
 ## Step 2 · 解析 profile
 按 tw/protocols/gate-protocol.md §3 解析两级 profile 与端解析；录制仅适用于 workflow.yaml.applies_to_packs 声明的域包。
 
 ## Step 3 · 加载域包
-从激活域包读取 workflow.yaml 中 stages."{num}" 的 pack_path / references 并加载；能力键门控按 auxiliary 判断，不硬编码域包名。{step3_extra}
+按 tw/workflows/record-driven/protocols/gate-protocol.md §3 检查并加载 workflow.yaml 中 stages."{num}" 的 pack_path / references；门控通过后再执行 Step 1 待写入的分支 c。能力键门控按 auxiliary 判断，不硬编码域包名。{step3_extra}
 
 ## Step 4 · 执行阶段指令
 严格按域包录制阶段指令执行。{exec_notes}

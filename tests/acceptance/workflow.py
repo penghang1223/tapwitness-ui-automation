@@ -300,6 +300,85 @@ def isolated_plugin(tmp):
     return plugin
 
 
+def c_stage_capability_checks():
+    import yaml
+
+    with tempfile.TemporaryDirectory(prefix="tw-stage-gate-") as tmp:
+        plugin = isolated_plugin(tmp)
+        pack = plugin / "tw/packs/playwright-python"
+        val8 = plugin / Path(VAL8).relative_to(ROOT)
+        valr = plugin / Path(VALR).relative_to(ROOT)
+        def run(validator, stage):
+            return py(validator, "--check-stage", pack, "--stage", stage)
+        for validator, stages in ((val8, range(1, 9)), (valr, range(1, 6))):
+            for stage in stages:
+                rc, out = run(validator, stage)
+                if rc != 0:
+                    return False, "合法阶段 %s/%s 被拒绝: %s" % (validator.name, stage, out)
+        for validator, target in (
+                (val8, pack / "stages/stage1_business_context.md"),
+                (valr, pack / "workflows/record-driven/stages/stage1_capture.md")):
+            original = read(target)
+            target.write_text(" \n", encoding="utf-8")
+            rc, out = run(validator, 1)
+            target.write_text(original, encoding="utf-8")
+            if rc != 1 or "内容为空" not in out:
+                return False, "空阶段文件未被拒绝: %s" % out
+        manifest = pack / "pack.yaml"
+        cfg = yaml.safe_load(read(manifest))
+        cfg["stages"]["1"]["status"] = "stub"
+        manifest.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+        rc, out = run(val8, 1)
+        if rc != 1 or "未实现" not in out:
+            return False, "8 阶段 stub 未被拒绝: %s" % out
+        cfg["stages"]["1"]["status"] = "implemented"
+        cfg["stages"]["1"]["file"] = "stages/missing.md"
+        manifest.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+        rc, out = run(val8, 1)
+        if rc != 1 or "不是域包内文件" not in out:
+            return False, "缺失阶段文件未被拒绝: %s" % out
+        cfg["auxiliary"].pop("record")
+        manifest.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+        rc, out = run(valr, 1)
+        if rc != 1 or "auxiliary.record.file" not in out:
+            return False, "缺少录制能力未被拒绝: %s" % out
+        workflow = plugin / "tw/workflows/record-driven/workflow.yaml"
+        cfg = yaml.safe_load(read(workflow))
+        cfg["stages"]["1"]["status"] = "stub"
+        workflow.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
+        rc, out = run(valr, 1)
+        if rc != 1 or "未实现" not in out:
+            return False, "录制阶段 stub 未被拒绝: %s" % out
+    return True, "PASS / 13 个已实现阶段可用，stub 与缺失能力被拒绝"
+
+
+def c_content_quality_report():
+    with tempfile.TemporaryDirectory(prefix="tw-content-") as tmp:
+        plugin = isolated_plugin(tmp)
+        tool = plugin / "tw/tools/validate_content.py"
+        stage = plugin / "tw/packs/playwright-python/stages/stage1_business_context.md"
+        text = read(stage).replace("## 步骤", "## 操作说明") + "\nTODO\n"
+        stage.write_text(text, encoding="utf-8")
+        rc, out = py(tool, "--check-content", "--pack", "playwright-python")
+        if rc != 0 or "包含待补内容标记" not in out or "缺少章节 步骤" not in out:
+            return False, "报告模式未识别缺口: %s" % out
+        rc, out = py(tool, "--strict", "--pack", "playwright-python")
+        if rc != 1 or "FAIL：" not in out:
+            return False, "strict 未拦截质量缺口: %s" % out
+        record_stage = plugin / "tw/packs/playwright-python/workflows/record-driven/stages/stage1_capture.md"
+        record_stage.write_text(read(record_stage) + "\nTBD\n", encoding="utf-8")
+        rc, out = py(tool, "--pack", "playwright-python")
+        if rc != 0 or "stage1_capture.md：包含待补内容标记" not in out:
+            return False, "录制阶段内容缺口未识别: %s" % out
+        rc, out = py(tool, "--pack", "../bad")
+        if rc != 1 or "域包 ID 非法" not in out or "Traceback" in out:
+            return False, "非法域包 ID 未安全拒绝: %s" % out
+        rc, out = py(tool, "--pack", "missing-pack")
+        if rc != 1 or "无法读取" not in out or "Traceback" in out:
+            return False, "缺失域包未给出诊断: %s" % out
+    return True, "PASS / 报告、严格模式和非法域包诊断"
+
+
 def c_neg_rogue_dispatchers():
     with tempfile.TemporaryDirectory(prefix="twrogue-") as tmp:
         plugin = isolated_plugin(tmp)

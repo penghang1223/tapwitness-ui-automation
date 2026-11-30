@@ -17,8 +17,8 @@ def c_official_validate():
         return None, "SKIP / 未安装 claude CLI"
     rc, out = cli("claude", "plugin", "validate", ".", cwd=str(ROOT))
     n = len(re.findall(r"skills: tw:", out))
-    ok = rc == 0 and n == 31
-    return ok, ("PASS / 官方 validate 识别 31 个 tw:* skills") if ok else \
+    ok = rc == 0 and n == len(skill_names())
+    return ok, ("PASS / 官方 validate 识别全部 tw:* skills") if ok else \
         "FAIL / rc=%d skills=%d | %s" % (rc, n, out[-180:].replace("\n", " / "))
 
 
@@ -57,9 +57,9 @@ def c_official_isolated_install():
         rc4, out4 = cli("claude", "plugin", "details", "tw@tw-marketplace",
                         env=env, cwd=str(ROOT))
         steps.append(("details", rc4, out4))
-        has31 = "Skills (31)" in out4
+        has31 = "Skills (%d)" % len(skill_names()) in out4
         ok = all(s[1] == 0 for s in steps) and enabled and has31
-        return ok, ("PASS / 隔离 marketplace add→install→list→details，enabled 且 Skills(31)") \
+        return ok, ("PASS / 隔离 marketplace add→install→list→details，enabled 且命令数量一致") \
             if ok else "FAIL / %s enabled=%s has31=%s" % (
                 [(s[0], s[1]) for s in steps], enabled, has31)
 
@@ -84,7 +84,7 @@ def c_official_session_visibility():
            if re.fullmatch(r"[a-z][a-z0-9-]*", x.strip())}
     expected = set(skill_names())
     ok = got == expected
-    return ok, ("PASS / 真实会话可见 31 个命令，与仓库完全一致") if ok else \
+    return ok, ("PASS / 真实会话可见全部命令，与仓库完全一致") if ok else \
         "FAIL / 会话多出 %s，缺少 %s" % (sorted(got - expected)[:5], sorted(expected - got)[:5])
 
 
@@ -125,6 +125,7 @@ def c_official_session_new_feature():
         cur_file = wf / ".current"
         current = cur_file.read_text(encoding="utf-8").strip() if cur_file.exists() else None
         checks = [
+            ("会话成功退出", rc == 0),
             ("校验器 strict 通过", rc2 == 0 and not has_issue(out2)),
             (".current 指向 demo_smoke", current == "demo_smoke"),
             ("feature 与目录名一致", state.get("feature") == "demo_smoke"),

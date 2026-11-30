@@ -20,4 +20,4 @@ description: >
 ## 边界
 本命令只初始化，不做业务召回。下一步 `/tw:business-context`。
 
-本 plugin 根目录 tw/ 相对本 SKILL.md 为 ../../tw/；路径不确定就 Glob 搜 **/tw/protocols/gate-protocol.md。
+本 plugin 根目录 tw/ 相对本 SKILL.md 为 ../../tw/；路径不确定就搜索 **/tw/protocols/gate-protocol.md。

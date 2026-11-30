@@ -79,6 +79,53 @@ def file_exists_under(directory, value):
         return False
 
 
+def check_stage(pack_dir, stage, errors):
+    cfg = load_yaml_dict(HERE / "workflow.yaml", errors, "workflow")
+    pack = load_yaml_dict(pack_dir / "pack.yaml", errors, "pack " + pack_dir.name)
+    if cfg is None or pack is None:
+        return
+    if pack.get("pack_id") != pack_dir.name:
+        errors.append("ERROR %s：pack_id 与目录名不一致" % pack_dir.name)
+    applies = cfg.get("applies_to_packs")
+    if not isinstance(applies, list) or pack_dir.name not in applies:
+        errors.append("ERROR %s：域包未列入录制工作流" % pack_dir.name)
+    aux = pack.get("auxiliary")
+    record = aux.get("record") if isinstance(aux, dict) else None
+    record_file = record.get("file") if isinstance(record, dict) else None
+    stages = cfg.get("stages")
+    slot = stages.get(str(stage)) if isinstance(stages, dict) else None
+    if not isinstance(slot, dict):
+        errors.append("ERROR：录制阶段 %s 槽位缺失或非法" % stage)
+        return
+    if slot.get("status") != "implemented":
+        errors.append("ERROR：录制阶段 %s 未实现或状态非法：%r" % (stage, slot.get("status")))
+        return
+    files = [(pack_dir, "auxiliary.record.file", record_file),
+             (pack_dir, "pack_path", slot.get("pack_path"))]
+    refs = slot.get("references", [])
+    if not isinstance(refs, list):
+        errors.append("ERROR：录制阶段 %s references 必须是数组" % stage)
+    else:
+        for ref in refs:
+            if isinstance(ref, str) and ref.startswith("../../protocols/"):
+                files.append((ROOT / "tw" / "protocols", "references", ref[len("../../protocols/"):]))
+            else:
+                files.append((pack_dir, "references", ref))
+    for directory, label, value in files:
+        if not file_exists_under(directory, value):
+            errors.append("ERROR %s：录制阶段 %s %s 不是有效文件：%r"
+                          % (pack_dir.name, stage, label, value))
+            continue
+        try:
+            body = (directory / value).read_text(encoding="utf-8")
+            if not body.strip():
+                errors.append("ERROR %s：录制阶段 %s %s 内容为空：%r"
+                              % (pack_dir.name, stage, label, value))
+        except (OSError, UnicodeError) as exc:
+            errors.append("ERROR %s：录制阶段 %s %s 无法读取：%r（%s）"
+                          % (pack_dir.name, stage, label, value, exc))
+
+
 def check_workflow_definition(errors, warnings):
     cfg = load_yaml_dict(HERE / "workflow.yaml", errors, "workflow")
     if cfg is None:
@@ -268,6 +315,10 @@ def check_state_file(path, errors, warnings):
         if not isinstance(ts, str) or not ts:
             errors.append("ERROR %s：bypass.timestamp 缺失" % feature)
     rw = stages.get("3_case", {}).get("rework_round") if isinstance(stages.get("3_case"), dict) else None
+    review = stages.get("5_review")
+    if isinstance(review, dict) and "_tw_rework_pending" in review:
+        if review["_tw_rework_pending"] is not True or review.get("status") != "done":
+            errors.append("ERROR %s：重新审核标记与审核状态不一致" % feature)
     if rw is not None:
         if not isinstance(rw, int) or isinstance(rw, bool):
             errors.append("ERROR %s：rework_round 必须是整数" % feature)
@@ -347,12 +398,20 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--check-workflow", action="store_true")
+    group.add_argument("--check-stage", metavar="DIR", help="检查域包录制阶段能否执行")
     ap.add_argument("--workflows-dir")
+    ap.add_argument("--stage", type=int, help="配合 --check-stage 指定阶段")
     ap.add_argument("--strict", action="store_true")
     args = ap.parse_args()
+    if args.check_stage is not None and (args.stage is None or not 1 <= args.stage < COMPLETE):
+        ap.error("--check-stage 需要 --stage 1..5")
+    if args.stage is not None and args.check_stage is None:
+        ap.error("--stage 仅供 --check-stage 使用")
     errors, warnings = [], []
 
-    if args.check_workflow:
+    if args.check_stage is not None:
+        check_stage(Path(args.check_stage).expanduser().resolve(), args.stage, errors)
+    elif args.check_workflow:
         check_workflow_definition(errors, warnings)
     else:
         if args.workflows_dir:

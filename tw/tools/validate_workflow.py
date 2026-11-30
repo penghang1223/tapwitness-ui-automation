@@ -284,6 +284,43 @@ def pack_file_exists(pack_dir, value):
         return False
 
 
+def check_stage(pack_dir, stage, errors):
+    cfg = load_yaml_dict(pack_dir / "pack.yaml", errors, "pack " + pack_dir.name)
+    if cfg is None:
+        return
+    if cfg.get("pack_id") != pack_dir.name:
+        errors.append("ERROR %s：pack_id 与目录名不一致" % pack_dir.name)
+    stages = cfg.get("stages")
+    slot = stages.get(str(stage)) if isinstance(stages, dict) else None
+    if not isinstance(slot, dict):
+        errors.append("ERROR %s：阶段 %s 槽位缺失或非法" % (pack_dir.name, stage))
+        return
+    if slot.get("status") != "implemented":
+        errors.append("ERROR %s：阶段 %s 未实现或状态非法：%r"
+                      % (pack_dir.name, stage, slot.get("status")))
+        return
+    files = [("file", slot.get("file"))]
+    for key in ("references", "substeps"):
+        values = slot.get(key, [])
+        if not isinstance(values, list):
+            errors.append("ERROR %s：阶段 %s %s 必须是数组" % (pack_dir.name, stage, key))
+            continue
+        files.extend((key, value) for value in values)
+    for label, value in files:
+        if not pack_file_exists(pack_dir, value):
+            errors.append("ERROR %s：阶段 %s %s 不是域包内文件：%r"
+                          % (pack_dir.name, stage, label, value))
+            continue
+        try:
+            body = (pack_dir / value).read_text(encoding="utf-8")
+            if not body.strip():
+                errors.append("ERROR %s：阶段 %s %s 内容为空：%r"
+                              % (pack_dir.name, stage, label, value))
+        except (OSError, UnicodeError) as exc:
+            errors.append("ERROR %s：阶段 %s %s 无法读取：%r（%s）"
+                          % (pack_dir.name, stage, label, value, exc))
+
+
 def check_pack(pack_dir, errors, warnings):
     cfg_path = pack_dir / "pack.yaml"
     if not cfg_path.exists():
@@ -478,15 +515,23 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     group = ap.add_mutually_exclusive_group()
     group.add_argument("--check-pack", nargs="?", const="", metavar="DIR", help="域包自检")
+    group.add_argument("--check-stage", metavar="DIR", help="检查域包阶段能否执行")
     group.add_argument("--check-profile-contract", action="store_true")
     group.add_argument("--check-dump-contract", action="store_true")
     ap.add_argument("--workflows-dir", help="宿主项目 .claude/workflows 路径")
+    ap.add_argument("--stage", type=int, help="配合 --check-stage 指定阶段")
     ap.add_argument("--strict", action="store_true", help="WARNING 升级为失败")
     args = ap.parse_args()
+    if args.check_stage is not None and (args.stage is None or not 1 <= args.stage < COMPLETE):
+        ap.error("--check-stage 需要 --stage 1..8")
+    if args.stage is not None and args.check_stage is None:
+        ap.error("--stage 仅供 --check-stage 使用")
 
     errors, warnings = [], []
 
-    if args.check_pack is not None:
+    if args.check_stage is not None:
+        check_stage(Path(args.check_stage).expanduser().resolve(), args.stage, errors)
+    elif args.check_pack is not None:
         if args.check_pack:
             target = Path(args.check_pack).expanduser().resolve()
             check_pack(target, errors, warnings)

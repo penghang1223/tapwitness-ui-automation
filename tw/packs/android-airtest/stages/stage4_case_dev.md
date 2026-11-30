@@ -20,6 +20,11 @@
 ### 4-b. 证据落盘
 页面证据写入 `<feature>/page_cache/<slug>/` 并更新 manifest；定位符必须标来源。
 
+### 4-c. Airtest 与 Poco 取证
+- 根据应用实际技术栈确定 Poco 驱动和设备连接方式，核对目标设备及窗口；使用 Poco 层级可可靠定位时记录控件属性和父子范围。
+- 控件层级不可用时才依据实际截图设计图像匹配，记录原图、裁剪区域、分辨率和缩放条件；对动画、系统弹窗和相似图标单独评估误匹配。
+- 等待界面进入可验证状态后断言业务结果，禁止仅凭点击未报错判定成功。Poco 初始化及 Android 示例见 [Airtest 官方文档](https://airtest.doc.io.netease.com/en/IDEdocs/poco_framework/5_poco_example/)。
+
 ## 产出要求
 产出：`stage4_plan.md, stage4_files.md`。文件末尾固定两节：`## Skill 回写记录`、`## 人工介入记录`。
 

@@ -6,16 +6,16 @@ description: "[TW 阶段3] 断言设计。<触发词：断言 / 校验点 / seve
 # /tw:ui-test-assertion — 断言设计
 
 > 本技能是 TW 框架 L0 的薄分发器，只做五步编排；门禁与做法的真相源是协议与域包指令，本文件不复述条款。
-> 本 plugin 根目录下的 tw/ 子目录（相对本 SKILL.md 为 ../../tw/）；路径不确定就 Glob 搜 **/tw/protocols/gate-protocol.md。
+> 本 plugin 根目录下的 tw/ 子目录（相对本 SKILL.md 为 ../../tw/）；路径不确定就搜索 **/tw/protocols/gate-protocol.md。无斜杠命令的宿主按 tw/protocols/host-protocol.md §2 把本命令解析为读取本 SKILL.md 并执行。
 
 ## Step 1 · Gate Check
-读取宿主项目 .current 指向的 feature，打开 .claude/workflows/<feature>/state.json，按 tw/protocols/gate-protocol.md §2 的四分支校验 current_stage（本命令对应阶段 3，状态键 3_assertion）。阶段边界见 tw/protocols/stage-registry.md。
+读取宿主项目 .current 指向的 feature，打开 .claude/workflows/<feature>/state.json，按 tw/protocols/gate-protocol.md §2 的四分支校验 current_stage（本命令对应阶段 3，状态键 3_assertion）；分支 c 的状态写入延后至 Step 3 能力门控通过。阶段边界见 tw/protocols/stage-registry.md。
 
 ## Step 2 · 解析 profile
 按 tw/protocols/gate-protocol.md §3 解析两级 profile 与端解析（pack_by_platform）；记录 paths / run / data_layer / kb / external_sync 与项目坑点表。
 
 ## Step 3 · 加载域包
-从解析出的 pack.yaml 读取 `stages."3"` 的 file / references / substeps 并加载；能力键门控按 auxiliary 判断，不硬编码域包名。
+按 tw/protocols/gate-protocol.md §3.1 检查并加载 `stages."3"`；门控通过后再执行 Step 1 待写入的分支 c。能力键门控按 auxiliary 判断，不硬编码域包名。
 
 ## Step 4 · 执行阶段指令
 严格按域包阶段指令执行。按域包指令做三维分类、两层覆盖与路由；方法规则见 tw/protocols/assertion-protocol.md。

@@ -46,11 +46,11 @@ def c_skill_frontmatter():
             names.append(m.group(1))
         if not re.search(r"^description:", fm, re.M):
             errs.append(d.name + ": 缺 description")
-    if len(dirs) != 31:
-        errs.append("命令数 %d ≠ 31" % len(dirs))
+    if len(dirs) != 32:
+        errs.append("命令数 %d ≠ 32" % len(dirs))
     if len(set(names)) != len(names):
         errs.append("命令名重复")
-    return (not errs), ("PASS / 31 个 SKILL.md frontmatter 一致") if not errs \
+    return (not errs), ("PASS / 32 个 SKILL.md frontmatter 一致") if not errs \
         else "FAIL / " + "; ".join(errs[:5])
 
 
@@ -59,8 +59,8 @@ def c_readme_consistency():
     missing = [n for n in skill_names() if n not in text]
     packs = [p.name for p in PACKS.iterdir() if p.is_dir() and (p / "pack.yaml").exists()]
     missing_packs = [p for p in packs if p not in text]
-    ok = not missing and not missing_packs and "31" in text
-    return ok, ("PASS / README 覆盖 31 命令 + 4 域包") if ok else \
+    ok = not missing and not missing_packs and "32" in text
+    return ok, ("PASS / README 覆盖 32 命令 + 4 域包") if ok else \
         "FAIL / 缺命令 %s 缺域包 %s" % (missing[:4], missing_packs)
 
 
@@ -72,7 +72,8 @@ def c_required_files():
         "tw/protocols/state-protocol.md", "tw/protocols/gate-protocol.md",
         "tw/protocols/stage-registry.md", "tw/protocols/assertion-protocol.md",
         "tw/protocols/case-expansion-protocol.md", "tw/protocols/dump-artifact-protocol.md",
-        "tw/protocols/feedback_absorbed.json",
+        "tw/protocols/host-protocol.md", "tw/protocols/feedback_absorbed.json",
+        "tw/hosts/registry.yaml",
         "tw/templates/_template/state.json", "tw/templates/pack.template.yaml",
         "tw/templates/project_profile.template.md", "tw/templates/subsystem_profile.template.md",
         "tw/workflows/record-driven/workflow.yaml",
@@ -81,6 +82,12 @@ def c_required_files():
         "tw/workflows/record-driven/templates/record_state.json",
         "tw/workflows/record-driven/templates/dashboard.md",
         "tw/tools/README.md", "tw/tools/validate_artifacts.py",
+        "tw/tools/gen_host_adapters.py", "tw/tools/gen_host_entry.py",
+        "tw/tools/validate_hosts.py", "tw/tools/install_host.py",
+        "tw/tools/host_common.py",
+        "AGENTS.md", "GEMINI.md", ".codex-plugin/plugin.json",
+        ".cursor-plugin/plugin.json", "gemini-extension.json",
+        ".github/copilot-instructions.md", "docs/hosts.md",
         "tw/workflows/record-driven/README.md",
         VAL8, GEN8, HANDOFF, VALR, GENR,
     ]
@@ -277,6 +284,15 @@ def c_clause_gate_modes():
         "FAIL / 缺 %s，表行 %d" % (miss, rows)
 
 
+def c_clause_exit_preserves_bypass():
+    gate = read(ROOT / "tw/protocols/gate-protocol.md")
+    spec = read(ROOT / "docs/架构设计方案.md")
+    required = ("按 state-protocol §3 重算", "保留已经 skipped 的阶段", "仅当所指阶段为 pending")
+    ok = all(item in gate for item in required) and "保留 skipped 阶段与 bypass 记录" in spec
+    return ok, ("PASS / 阶段出口重算位置并保留预先跳过的阶段") if ok else \
+        "FAIL / 阶段出口协议或架构规格丢失 bypass 保留规则"
+
+
 def c_clause_pause_types():
     """§4.4 两类暂停门不可混用、semi-auto 在 1e/3a 会停、[skip] 不写 bypasses。"""
     t = read(ROOT / "tw/protocols/gate-protocol.md")
@@ -296,6 +312,30 @@ def c_clause_pause_types():
             miss.append(label)
     return (not miss), ("PASS / §4.4 两类暂停门与 [skip] 语义齐全") if not miss \
         else "FAIL / 缺 %s" % miss
+
+
+def c_clause_stage_capability_gate():
+    protocols = (
+        (ROOT / "tw/protocols/gate-protocol.md", "§3.1", "pack.yaml.stages"),
+        (ROOT / "tw/workflows/record-driven/protocols/gate-protocol.md", "§3", "auxiliary.record.file"),
+    )
+    bad = []
+    for path, section, token in protocols:
+        text = read(path)
+        if not all(value in text for value in (section, token, "stub", "不执行阶段指令或写入工作流状态")):
+            bad.append(str(path.relative_to(ROOT)))
+    generated = []
+    for path in SKILLS.glob("*/SKILL.md"):
+        body = read(path)
+        if re.search(r"\[TW (?:录制)?阶段\d+\]", body):
+            generated.append(path)
+            expected = ("record-driven/protocols/gate-protocol.md §3"
+                        if "[TW 录制阶段" in body else "tw/protocols/gate-protocol.md §3.1")
+            if expected not in body or "状态写入延后至 Step 3" not in body:
+                bad.append(str(path.relative_to(ROOT)))
+    if len(generated) != 13:
+        bad.append("阶段分发器数量 %s" % len(generated))
+    return not bad, ("PASS / 13 个阶段入口先校验能力再写状态") if not bad else "FAIL / %s" % bad
 
 
 def c_clause_three_gates_order():

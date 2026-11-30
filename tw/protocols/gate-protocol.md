@@ -8,7 +8,7 @@
 | a | C < N | 拒绝："请先完成阶段 C" |
 | b | C > N 且阶段 N 为 done | 提示已完成；重跑需先改产出并手动重置 |
 | b' | C > N 且阶段 N 为 skipped | 提示"阶段 N 已被 bypass"，拒绝重跑；需移除 bypasses 并重置 |
-| c | C == N 且 status ∈ {pending, failed} | 置 in_progress（写 started_at），继续 |
+| c | C == N 且 status ∈ {pending, failed} | 确认可进入；域包门控通过后置 in_progress（写 started_at） |
 | d | C == N 且 status == in_progress | 继续（恢复中断） |
 
 特殊分支：8 阶段 `C==4` 且 `4_case=done` 且 `5_verify=failed` → 视同分支 c 重跑阶段 5。
@@ -19,11 +19,14 @@
 端解析：feature 有 `platform` 且 profile 有 `pack_by_platform` → pack = 映射值；否则 pack = profile 的 `pack`。
 `kb` / `external_sync` 始终从仓库级 profile 读。
 
+### §3.1 阶段能力门控
+每次调用阶段命令，包含直接调用和自动调用，都在宿主项目根运行 `python3 "<插件根>/tw/tools/validate_workflow.py" --check-stage "<激活域包目录>" --stage <N>`，将占位符换成实际路径和阶段号。校验激活域包 `pack.yaml.stages."<N>"` 的状态、阶段文件及引用。仅当检查返回 0 才继续；`stub`、缺失、非法或文件不可用均报告原因并停止，不执行阶段指令或写入工作流状态。profile 解析和本门控均完成后，§2 分支 c 按 `tw/protocols/state-protocol.md §8` 的 `snapshot` + `enter` 写入；更新失败即停止。分支 d 不重复执行进入操作。
+
 ## §4 Exit Gate 五步（缺一不可）
 1. **写产出物**：按 `pack.yaml.artifacts.<N>` 写文件；文本产出末尾固定 `## Skill 回写记录` + `## 人工介入记录`。阶段 1 和 3 在继续审查及更新状态前运行 `python3 "<插件根>/tw/tools/validate_artifacts.py" --workflow 8-stage --feature-dir ".claude/workflows/<feature>" --stage <N>`。将占位符换成实际路径和阶段号；非零退出码即停止，修正产物后重试，不推进状态。该检查只针对本次阶段产出，历史已完成阶段不回溯阻断。阶段 3 找不到阶段 1 的用例文件时输出警告，不做用例引用对账。
 2. **审查门**：强制门为阶段 1/3/4。manual 暂停；semi-auto 记 `review_needed=true` 继续；full-auto 记 true 无人审。
    四选项：`[Enter]` / `[edit]` / `[skip]` / `[exit]`。[skip] 跳的是审查门，不写 bypasses。
-3. **更新状态**：`status=done`、`completed_at=now`、`human_intervention`、`current_stage=N+1`；N<8 时置下一阶段 in_progress。完成值为 9，不建第 9 个键。
+3. **更新状态**：按 state-protocol §8 的 `snapshot` + `complete` 提交当前阶段、激活域包与审查结论；失败即停止。工具按 state-protocol §3 重算 `current_stage`，保留已经 skipped 的阶段和 bypass 记录。仅当所指阶段为 pending 且通过能力门控时将其置为 in_progress；未通过时保持 pending，下次调用仍受门控。遇到 failed 或特殊回拨按 §4.3 处理，不能覆盖为 in_progress。全部终态时完成值为 9，不建第 9 个键。
 4. **坑点三层路由**：无新增也要显式写"本阶段无新增坑点"。Q1 换同栈项目还会出现吗（否→项目层 project_profile 坑点表）；Q2 换栈还会吗（否→域层 .claude/tw_feedback.md，禁止直接改缓存）；Q3 是业务语义吗（是→业务层 KB，按 kb.writeback）。域层入队必须打印队列计数。
 5. **刷新 dashboard + 校验**：按 state-protocol §7 刷看板；运行非 strict 的 `tw/tools/validate_workflow.py`。
 
@@ -37,6 +40,8 @@
 | 录制 4，7 轮用尽 | full-auto | `4_run=failed`，`current_stage` **保持 4**（首个非 done/skipped 即 4，自洽） | **不回拨，`rework_round` 不变**；停止推进 |
 | 录制 5，结论「需修」 | manual / semi-auto / full-auto | `5_review=done`，`current_stage=3`，`3_case.status=in_progress` | 回拨到 3；`rework_round += 1`；full-auto 同样自动回拨，受 `> 2` 上限约束 |
 | 录制 5，审核链路本身失败 | 任意 | `5_review=failed`，`current_stage` **保持 5** | 不回拨、不计数；停止并报告 |
+
+8 阶段阶段 5 失败写入使用 state-protocol §8 的 `snapshot` + `fail`；失败即停止，不使用旧摘要重试。
 
 > `rework_round` 严格是「**回拨进入阶段 3 的次数**」，没有发生回拨就不加一（故 full-auto 阶段 4 用尽、`5_review=failed` 都不计数）。`rework_round > 2` 是第 5 行的上限子约束，不是独立的安全阀。
 >

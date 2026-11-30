@@ -6,7 +6,12 @@ import re
 import shutil
 import sys
 import tempfile
+import importlib.util
+import subprocess
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 from .common import (
     PACKS, ROOT, SKILLS, TOOLS, VAL8, has_issue, py, read,
@@ -141,9 +146,7 @@ def c_fb_submit_recovery():
         claude = _fb_fixture(root)
         bin_dir = root / "bin"
         bin_dir.mkdir()
-        gh = bin_dir / "gh"
-        gh.write_text(
-            "#!%s\n" % sys.executable +
+        script_body = (
             "import os, pathlib, sys\n"
             "if sys.argv[1:3] == ['auth', 'status']:\n"
             "    sys.exit(0)\n"
@@ -152,12 +155,19 @@ def c_fb_submit_recovery():
             "if os.environ.get('TW_FAKE_GH_FAIL') == '1':\n"
             "    print('网络中断', file=sys.stderr)\n"
             "    sys.exit(1)\n"
-            "print('https://github.com/%s/issues/42')\n" % FEEDBACK_REPO,
-            encoding="utf-8")
-        gh.chmod(0o755)
+            "print('https://github.com/%s/issues/42')\n" % FEEDBACK_REPO)
+        (bin_dir / "gh.py").write_text(script_body, encoding="utf-8")
+        if os.name == "nt":
+            (bin_dir / "gh.cmd").write_text(
+                '@echo off\n"%TW_FAKE_PYTHON%" "%~dp0gh.py" %*\n', encoding="ascii")
+        else:
+            gh = bin_dir / "gh"
+            gh.write_text('#!/bin/sh\nexec "$TW_FAKE_PYTHON" "${0%/*}/gh.py" "$@"\n', encoding="utf-8")
+            gh.chmod(0o755)
         env = os.environ.copy()
         env.update(PATH=str(bin_dir) + os.pathsep + env.get("PATH", ""),
-                   TW_FAKE_GH_COUNT=str(root / "count"), TW_FAKE_GH_FAIL="1")
+                   TW_FAKE_GH_COUNT=str(root / "count"), TW_FAKE_GH_FAIL="1",
+                   TW_FAKE_PYTHON=sys.executable)
         script = TOOLS / "submit_feedback.py"
         command = [script, "--project-root", root]
         rc, out = py(*command, "--dry-run", env=env)
@@ -208,6 +218,46 @@ def c_fb_submit_recovery():
                 or "Issue #42" not in read(queue) or read(root / "count") != "2"):
             return False, "成功提交或本地回写失败：%s" % out
     return True, "PASS / 网络结果不明、人工核对、队列恢复和损坏台账"
+
+
+def c_fb_timeouts():
+    spec = importlib.util.spec_from_file_location("tw_feedback_test", TOOLS / "submit_feedback.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    expired = subprocess.TimeoutExpired("gh", 60)
+    with mock.patch.object(module.shutil, "which", return_value="/fake/gh"), \
+            mock.patch.object(module.subprocess, "run", side_effect=expired):
+        gh, message = module.gh_ready()
+        if gh is not None or "超时" not in message:
+            return False, "登录检查超时未正确报告"
+    with mock.patch.object(module.shutil, "which", return_value="/fake/gh"), \
+            mock.patch.object(module.subprocess, "run", side_effect=OSError("unavailable")):
+        gh, message = module.gh_ready()
+        if gh is not None or "无法运行" not in message:
+            return False, "登录检查启动失败未正确报告"
+    with tempfile.TemporaryDirectory(prefix="twfb-timeout-") as tmp:
+        root = Path(tmp)
+        _fb_fixture(root)
+        queue, pending, _ = module.load_queue(root)
+        ledger = module.load_ledger(root)
+        with mock.patch.object(module, "gh_ready", return_value=("/fake/gh", "")), \
+                mock.patch.object(module.subprocess, "run", side_effect=expired) as run, \
+                redirect_stdout(StringIO()):
+            rc1 = module.submit_pending(root, queue, pending, ledger, FEEDBACK_REPO, "tw-feedback")
+            ledger = module.load_ledger(root)
+            rc2 = module.submit_pending(root, queue, pending, ledger, FEEDBACK_REPO, "tw-feedback")
+        if rc1 != 1 or rc2 != 1 or run.call_count != 1 or ledger["submitted"][0]["status"] != "pending":
+            return False, "创建超时未保留待核对或重试了远端请求"
+        with mock.patch.object(module.subprocess, "run", side_effect=OSError("unavailable")):
+            ok, _, message = module.create_issue("/fake/gh", FEEDBACK_REPO, "title", "body", "label")
+            if ok or "无法运行" not in message:
+                return False, "创建进程启动失败未正确报告"
+    if os.name == "nt":
+        if not module.unsafe_batch_args("gh.cmd", ["含 & 特殊字符"]):
+            return False, "Windows 批处理未拦截 shell 特殊字符"
+        if module.unsafe_batch_args("gh.exe", ["含 & 特殊字符"]):
+            return False, "gh.exe 不应受批处理参数约束"
+    return True, "PASS / 登录与创建超时正确处理，创建超时不会重复请求"
 
 
 def c_fb_pack_stage8_refs():

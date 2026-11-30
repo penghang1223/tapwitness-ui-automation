@@ -11,8 +11,6 @@ description: >
 
 ## 步骤
 1. 解析 target_stage 与 reason（≥5 字符）。
-2. 定位被跳阶段 `target_stage-1`，校验其 status ∈ {pending, in_progress}。
-3. 置该阶段 `status=skipped`、`human_intervention=true`、`intervention_note=reason`。
-4. 追加 `bypasses[]`：`{stage: N, reason, timestamp: now}`。
-5. 重算 `current_stage`（第一个非 done/skipped 阶段号），刷新 dashboard。
-6. 运行校验器确认 bypasses ↔ skipped 双向对账通过。
+2. 定位被跳阶段 `target_stage-1`；按 `tw/protocols/state-protocol.md §8` 读取摘要并使用 `bypass` 操作传入实际跳过阶段和原因。
+3. 更新失败即停止；成功后刷新 dashboard，不重复提交已完成的状态操作。
+4. 运行校验器确认 bypasses ↔ skipped 双向对账通过。

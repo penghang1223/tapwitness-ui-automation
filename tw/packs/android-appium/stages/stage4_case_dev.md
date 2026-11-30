@@ -20,6 +20,11 @@
 ### 4-b. 证据落盘
 页面证据写入 `<feature>/page_cache/<slug>/` 并更新 manifest；定位符必须标来源。
 
+### 4-c. Android 原生定位
+- 确认当前测试上下文是原生界面还是 WebView；以实际层级证据为准，记录包名、页面与节点属性。WebView 按其真实上下文取证，不把原生层级当成网页 DOM。
+- 对可用且稳定的控件优先评估完整 `resource-id` 和无障碍描述；同一属性匹配多个元素时限定父容器或向应用团队申请稳定标识。Compose 测试标签是否映射为资源 ID 要以设备与驱动配置实测为准。
+- 权限弹窗、软键盘与系统界面分别建模；断言业务结果而非仅验证点击成功。定位策略参见 [UiAutomator2 官方文档](https://appium.github.io/appium-uiautomator2-driver/latest/reference/locator-strategies/)。
+
 ## 产出要求
 产出：`stage4_plan.md, stage4_files.md`。文件末尾固定两节：`## Skill 回写记录`、`## 人工介入记录`。
 

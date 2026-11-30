@@ -4,10 +4,13 @@
 同 L0 gate-protocol §2。特殊分支：`C==3` 且 `3_case=done` 且（`4_run=failed` 或 `5_review=done`）→ 视同 c 重跑阶段 3。
 `5_review=failed` 不在此列 —— 修复审核能力后直接重跑 record-review（C==5 的 failed）。
 
+## §3 录制阶段能力门控
+每次调用录制阶段命令，包含直接调用和自动调用，都在宿主项目根运行 `python3 "<插件根>/tw/workflows/record-driven/tools/validate_record_workflow.py" --check-stage "<激活域包目录>" --stage <N>`。将占位符换成实际路径和阶段号。检查器验证 `workflow.yaml.applies_to_packs`、`auxiliary.record.file`、阶段槽位状态、阶段文件及引用。任一缺失、`stub`、非法或文件不可用时报告原因并停止，不执行阶段指令或写入工作流状态。返回 0 后，普通 §2 分支 c 使用录制状态协议 §6 的 `snapshot` + `enter` 写入，失败即停止；特殊历史回拨分支保持 §2 原处理。
+
 ## §4 Exit Gate 五步
 1. 写产出物：按 workflow.yaml.artifacts.<N>。阶段 2 在审查及更新状态前运行 `python3 "<插件根>/tw/tools/validate_artifacts.py" --workflow record-driven --feature-dir ".claude/record-workflows/<feature>" --stage 2`。将占位符换成实际路径；非零退出码即停止，修正产物后重试，不推进状态。该检查只针对本次阶段产出。
 2. 审查门：阶段 2 / 5 为 mandatory，阶段 3 在 3a 子步。四选项：阶段 5 用 `[Enter]/[fix]/[accept]/[exit]`；1e 用 `Enter/edit/exit`。
-3. 更新状态：完成值 6；回拨按 record state-protocol §3。
+3. 更新状态：按 record state-protocol §6 的 `snapshot` + `complete` 提交当前阶段、激活域包和审查结论；需修结论用 `rework`，失败即停止。完成值 6；回拨按 record state-protocol §3。
 4. 坑点三层路由：同 L0，无新增也要显式写。
 5. 刷新 dashboard + 在宿主项目根运行 `python3 "<插件根>/tw/workflows/record-driven/tools/validate_record_workflow.py" --workflows-dir .claude/record-workflows`。
 
@@ -28,6 +31,8 @@ Exit Gate 级审查门：manual 当场暂停；非 manual 记 review_needed=true
 | 5 | 阶段 5 阻塞项（结论「需修」） | **自动回拨阶段 3** 重走 3→4→5，`rework_round += 1`，受 `> 2` 约束；超限转停止报告 | 确定性处理（回拨） |
 
 > `rework_round > 2` **不是独立的第 5 条安全阀**，而是第 5 行的上限子约束。真正「不得跳过、触发即停」的只有前 3 条；第 4 行也停，但属状态机可判定的确定性结果。
+
+阶段 4 七轮用尽与阶段 5 审核链路失败时，按 record state-protocol §6 使用 `snapshot` + `fail` 写入失败；阶段 5 的需修回拨使用 `rework`。回拨次数超过 2 时停止，不继续阶段 3。
 >
 > **第 3 条「校验器」范围**：指本阶段 Exit Gate Step 5 实际运行的那一个——录制用 `tw/workflows/record-driven/tools/validate_record_workflow.py --workflows-dir .claude/record-workflows`，**非 strict**（WARNING 不触发停止）。不要把另一套校验器的结果混进来。
 

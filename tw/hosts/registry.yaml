@@ -1,0 +1,283 @@
+# TW 宿主注册表 — 单一真相源
+#
+# support: native-plugin | skills | agents-md | experimental
+# invocation: slash（有 /tw:*）| skill（能按目录发现 SKILL.md）| file（读文件执行）
+# entry: 该宿主优先读取的入口文件；canonical 入口是 AGENTS.md
+# skills_dir: 该宿主常见的项目级技能目录；空字符串表示未形成稳定约定
+# manifest: 本仓库为该宿主生成的插件清单；空字符串表示不生成
+version: 1
+updated: "2026-12-01"
+canonical_entry: AGENTS.md
+hosts:
+  - id: claude
+    display_name: Claude Code
+    support: native-plugin
+    invocation: slash
+    entry: CLAUDE.md
+    skills_dir: "~/.claude/skills"
+    manifest: .claude-plugin/plugin.json
+    notes: 原生 /tw:* 斜杠命令；plugin marketplace 安装
+  - id: codex
+    display_name: Codex CLI / Codex App
+    support: native-plugin
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.codex/skills"
+    manifest: .codex-plugin/plugin.json
+    notes: OpenAI 插件市场或 skills 目录；读取 AGENTS.md
+  - id: cursor
+    display_name: Cursor
+    support: native-plugin
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: ""
+    manifest: .cursor-plugin/plugin.json
+    notes: 支持 Agent Skills；规则文件与 AGENTS.md 均可承载入口
+  - id: gemini
+    display_name: Gemini CLI
+    support: native-plugin
+    invocation: skill
+    entry: GEMINI.md
+    skills_dir: "~/.gemini/skills"
+    manifest: gemini-extension.json
+    notes: gemini extensions install；GEMINI.md 引用 AGENTS.md
+  - id: copilot
+    display_name: GitHub Copilot
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.copilot/skills"
+    manifest: ""
+    notes: 读取 .github/copilot-instructions.md 与 AGENTS.md
+  - id: windsurf
+    display_name: Windsurf
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.codeium/windsurf/skills"
+    manifest: ""
+    notes: 读取 AGENTS.md；skills 目录由同步器写入
+  - id: amp
+    display_name: Amp
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: ""
+    manifest: ""
+    notes: 读取 AGENTS.md，支持 Agent Skills
+  - id: jules
+    display_name: Jules
+    support: agents-md
+    invocation: file
+    entry: AGENTS.md
+    skills_dir: ""
+    manifest: ""
+    notes: 读取 AGENTS.md；无稳定技能目录约定
+  - id: goose
+    display_name: goose
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.config/goose/skills"
+    manifest: ""
+    notes: 读取 AGENTS.md，支持 Agent Skills
+  - id: opencode
+    display_name: OpenCode
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.config/opencode/skills"
+    manifest: ""
+    notes: 读取 AGENTS.md；可用 opencode.json 注册技能路径
+  - id: aider
+    display_name: Aider
+    support: agents-md
+    invocation: file
+    entry: AGENTS.md
+    skills_dir: ""
+    manifest: ""
+    notes: 通过 .aider.conf.yml 的 read 字段加载 AGENTS.md
+  - id: zed
+    display_name: Zed
+    support: agents-md
+    invocation: file
+    entry: AGENTS.md
+    skills_dir: ""
+    manifest: ""
+    notes: 读取 AGENTS.md
+  - id: warp
+    display_name: Warp
+    support: agents-md
+    invocation: file
+    entry: AGENTS.md
+    skills_dir: ""
+    manifest: ""
+    notes: 读取 AGENTS.md
+  - id: vscode
+    display_name: VS Code
+    support: agents-md
+    invocation: file
+    entry: AGENTS.md
+    skills_dir: ""
+    manifest: ""
+    notes: 读取 AGENTS.md，支持 Agent Skills
+  - id: continue
+    display_name: Continue
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.continue/skills"
+    manifest: ""
+    notes: 读取 AGENTS.md；skills 目录由同步器写入
+  - id: augment
+    display_name: Augment Code
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.augment/skills"
+    manifest: ""
+    notes: 读取 AGENTS.md；skills 目录由同步器写入
+  - id: ona
+    display_name: Ona
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: ""
+    manifest: ""
+    notes: 读取 AGENTS.md，支持 Agent Skills
+  - id: devin
+    display_name: Devin
+    support: agents-md
+    invocation: file
+    entry: AGENTS.md
+    skills_dir: "~/.config/devin/skills"
+    manifest: ""
+    notes: 读取 AGENTS.md；skills 目录由同步器写入
+  - id: junie
+    display_name: Junie
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.junie/skills"
+    manifest: ""
+    notes: 读取 AGENTS.md，支持 Agent Skills
+  - id: roo
+    display_name: Roo Code
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.roo/skills"
+    manifest: ""
+    notes: 支持 Agent Skills
+  - id: kilo
+    display_name: Kilo Code
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.kilocode/skills"
+    manifest: ""
+    notes: 支持 Agent Skills
+  - id: tabnine
+    display_name: Tabnine
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.tabnine/agent/skills"
+    manifest: ""
+    notes: 支持 Agent Skills
+  - id: factory
+    display_name: Factory Droid
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.factory/skills"
+    manifest: ""
+    notes: 支持插件市场与 Agent Skills
+  - id: openhands
+    display_name: OpenHands
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.openhands/skills"
+    manifest: ""
+    notes: 支持 Agent Skills
+  - id: trae
+    display_name: Trae
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.trae/skills"
+    manifest: ""
+    notes: 支持 Agent Skills
+  - id: qwen
+    display_name: Qwen Code
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.qwen/skills"
+    manifest: ""
+    notes: skills 目录由同步器写入
+  - id: qoder
+    display_name: Qoder
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.qoder/skills"
+    manifest: ""
+    notes: skills 目录由同步器写入
+  - id: codebuddy
+    display_name: CodeBuddy
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.codebuddy/skills"
+    manifest: ""
+    notes: skills 目录由同步器写入
+  - id: pi
+    display_name: Pi
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.pi/agent/skills"
+    manifest: ""
+    notes: 支持 Agent Skills
+  - id: mistral-vibe
+    display_name: Mistral Vibe
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.vibe/skills"
+    manifest: ""
+    notes: 支持 Agent Skills
+  - id: hermes
+    display_name: Hermes Agent
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.hermes/skills"
+    manifest: ""
+    notes: 支持 Agent Skills
+  - id: openclaw
+    display_name: OpenClaw
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.openclaw/skills"
+    manifest: ""
+    notes: 支持 Agent Skills
+  - id: kiro
+    display_name: Kiro
+    support: skills
+    invocation: skill
+    entry: AGENTS.md
+    skills_dir: "~/.kiro/skills"
+    manifest: ""
+    notes: 支持 Agent Skills
+  - id: workbuddy
+    display_name: WorkBuddy
+    support: experimental
+    invocation: file
+    entry: AGENTS.md
+    skills_dir: ""
+    manifest: ""
+    notes: 本地已验证可读 Markdown 指令并执行；公开技能约定待确认

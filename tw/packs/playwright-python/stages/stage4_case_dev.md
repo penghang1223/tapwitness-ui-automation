@@ -20,6 +20,11 @@
 ### 4-b. 证据落盘
 页面证据写入 `<feature>/page_cache/<slug>/` 并更新 manifest；定位符必须标来源。
 
+### 4-c. Web 定位与断言
+- 先检查实际页面的语义角色、可访问名称与表单标签；有稳定契约时优先使用 `get_by_role`、`get_by_label` 或测试 ID，并记录证据来源和匹配范围。
+- 列表或对话框中先限定容器，再定位目标；同一定位符匹配多个元素时回到页面证据解决歧义，禁止靠下标掩盖不确定性。
+- 断言业务可见结果，优先采用 Playwright 可重试的 `expect`；网络响应仅作辅助证据，不替代页面结果。定位与断言参见 [Playwright 官方文档](https://playwright.dev/python/docs/locators)。
+
 ## 产出要求
 产出：`stage4_plan.md, stage4_files.md`。文件末尾固定两节：`## Skill 回写记录`、`## 人工介入记录`。
 

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 这个仓库是什么
 
-TapWitness（见信，`/tw:*` 前缀不变）是一个 **Claude Code 插件**（不是应用程序）：面向 UI 自动化 / E2E 测试用例开发的流程框架。产物是 Markdown 指令 + YAML/JSON 契约，由 31 个 `/tw:*` skill 编排执行。没有构建步骤、没有服务、没有数据库。Python 3.8+ 与 PyYAML 只用于校验器和生成器（其余仅用标准库）。
+TapWitness（见信，`/tw:*` 前缀不变）是一个**以 Claude Code 插件形态发布的跨宿主工作流框架**（不是应用程序）：面向 UI 自动化 / E2E 测试用例开发的流程框架，同时可在 Codex、Cursor、Gemini CLI、GitHub Copilot、Windsurf、Amp、Jules、goose、OpenCode 等 20+ 编码 agent 中运行。产物是 Markdown 指令 + YAML/JSON 契约，由 32 个 `/tw:*` skill 编排执行。没有构建步骤、没有服务、没有数据库。Python 3.8+ 与 PyYAML 只用于校验器和生成器（其余仅用标准库）。
 
 仓库内容全部用中文书写；新增正文、文档与诊断信息请保持中文。
 
@@ -35,6 +35,14 @@ python3 tw/workflows/record-driven/tools/gen_record_dispatchers.py
 python3 tw/workflows/record-driven/tools/gen_record_dispatchers.py --check
 python3 tw/tools/gen_handoff.py <项目根> [--check|--stdout]
 
+# 跨宿主适配（20+ agent）
+python3 tw/tools/gen_host_adapters.py                       # 生成 AGENTS/GEMINI/宿主清单/宿主矩阵
+python3 tw/tools/gen_host_adapters.py --check               # 漂移/缺失时退出码 1
+python3 tw/tools/gen_host_entry.py <项目根> [--check]       # 宿主项目双写 AGENTS.md + CLAUDE.md
+python3 tw/tools/validate_hosts.py --strict                 # 注册表/入口/清单/技能中立性
+python3 tw/tools/install_host.py --host codex,gemini        # 技能链接 + ../tw 根链接
+python3 tw/tools/install_host.py --host codex --check       # 链接缺失/漂移时退出码 1
+
 # 插件 manifest / 安装冒烟
 claude plugin validate . --profile directory
 claude plugin marketplace add <仓库路径> && claude plugin install tw@tw-marketplace
@@ -46,7 +54,7 @@ claude plugin marketplace add <仓库路径> && claude plugin install tw@tw-mark
 
 三层，依赖方向单向：
 
-- **L0 流程内核** —— `skills/`（31 个分发器）、`tw/protocols/`、`tw/tools/`、`tw/templates/`。与技术栈无关。
+- **L0 流程内核** —— `skills/`（32 个命令）、`tw/protocols/`、`tw/tools/`、`tw/templates/`。与技术栈无关。
 - **L1 域包** —— `tw/packs/<pack_id>/`（playwright-python、ios-appium、android-appium、android-airtest）。每个域包是一本 8 阶段作业手册 + 坑点库 + 工具实现。域包可以按章节号引用 L0 协议；**不得**写状态文件。
 - **L2 项目适配** —— 生成在**宿主项目**里：`.claude/project_profile.md`、`.claude/profiles/<subsystem>.md`。不含框架逻辑。
 
@@ -68,11 +76,15 @@ claude plugin marketplace add <仓库路径> && claude plugin install tw@tw-mark
 
 **生成 vs 手写** —— 8 个 8 阶段分发器和 5 个录制分发器由各自的生成器从单一模板 + `STAGES` 字典产出；其 `SKILL.md` 的 description 带 `[TW 阶段N]` / `[TW 录制阶段N]`，**不得手改**。其余入口 / 元命令 / 辅助 skill 为手写。
 
+**宿主适配层** —— `tw/hosts/registry.yaml` 是 34 个宿主的单一真相源；`gen_host_adapters.py` 生成 `AGENTS.md`、`GEMINI.md`、`.codex-plugin/plugin.json`、`.cursor-plugin/plugin.json`、`gemini-extension.json` 和 `docs/hosts.md`。`skills/`、域包与协议正文必须保持宿主中立；`validate_hosts.py` 拦截 `AskUserQuestion` / `TodoWrite` 等 Claude 专属工具名。宿主项目侧由 `gen_host_entry.py` 同时写 `AGENTS.md` 与 `CLAUDE.md`。状态目录 `.claude/workflows` / `.claude/record-workflows` 对所有宿主冻结不变。
+
 **能力键门控** —— skill 通过 `pack.yaml.auxiliary` 的键（`dump-page`、`failure-taxonomy`、`record`、`env-setup`、`setup-mcp`、`mcp-setup-guide`）判断功能是否可用，并读取键指向的 `file`。**禁止**在 skill 里硬编码 pack-id 白名单。
 
 ## 校验器强制的编辑规则
 
 - 改生成的分发器 = 改生成器的 `STAGES`/模板，然后重新生成；`--check` 必须 PASS。
+- 改宿主适配文件 = 改 `tw/hosts/registry.yaml` 或 `gen_host_adapters.py`，然后重新生成；`--check` 必须 PASS，`validate_hosts.py --strict` 必须 0 ERROR。
+- `skills/` 正文不得出现 `AskUserQuestion`、`TodoWrite`、`WebFetch` 等 Claude 专属工具名；工具差异写在 `tw/protocols/host-protocol.md` §4 的映射表里。
 - 域包 `stages/`、`references/`、`tools/` 下的每个文件都必须在 `pack.yaml` 中声明；新增顶层目录要登记进 `validate_workflow.py` 的 `PACK_SCAN_DIRS` 或 `PACK_EXEMPT_DIRS`（C2R，WARNING，`--strict` 下失败）。
 - 分发器与域包不得复述协议内容——只引用协议章节号。协议文件是唯一真相源。
 - 域包阶段指令正文不得出现 `state.json`、`record_state.json`、`dashboard.md`、`.current`。

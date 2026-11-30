@@ -1,0 +1,47 @@
+{
+  "name": "tw",
+  "version": "1.32.0",
+  "description": "TapWitness（见信）— 跨宿主 UI 自动化测试工作流框架（UI automation / E2E testing）：32 个 /tw:* 命令驱动 8 阶段测试用例开发与录制驱动用例生成，每阶段带 Exit Gate 门禁与状态机校验；支持 Playwright / Appium / Airtest 域包与坑点知识库反馈，可在 Claude Code、Codex、Cursor、Gemini CLI 等 20+ agent 中运行。",
+  "author": {
+    "name": "TapWitness Maintainers"
+  },
+  "homepage": "https://github.com/penghang1223/tapwitness-ui-automation",
+  "repository": "https://github.com/penghang1223/tapwitness-ui-automation",
+  "license": "AGPL-3.0",
+  "keywords": [
+    "ui-automation",
+    "e2e-testing",
+    "test-automation",
+    "playwright",
+    "appium",
+    "airtest",
+    "agent-skills",
+    "claude-code",
+    "codex",
+    "cursor",
+    "gemini-cli",
+    "copilot",
+    "qa"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "TapWitness",
+    "shortDescription": "UI 自动化测试工作流：8 阶段 + 录制驱动 + Exit Gate",
+    "longDescription": "TapWitness（见信）把 UI 自动化测试用例开发做成可核验的流水线：8 阶段工作流、录制驱动工作流、阶段门禁、状态机校验，支持 Playwright / Appium / Airtest 域包，并可在 20+ 编码 agent 中运行。",
+    "developerName": "TapWitness Maintainers",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive",
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "接入这个项目并使用 TW 工作流开发 UI 自动化用例。",
+      "按 /tw:new-feature 推进当前 UI 测试需求。"
+    ],
+    "websiteURL": "https://github.com/penghang1223/tapwitness-ui-automation",
+    "privacyPolicyURL": "https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement",
+    "termsOfServiceURL": "https://docs.github.com/en/site-policy/github-terms/github-terms-of-service",
+    "brandColor": "#0F766E"
+  }
+}

@@ -5,10 +5,51 @@
 claude plugin marketplace add penghang1223/tapwitness-ui-automation
 claude plugin install tw@tw-marketplace
 ```
-新开会话后 `/tw:` 应可见 31 个命令。
+新开会话后 `/tw:` 应可见 32 个命令。
 
 本地开发可用目录市场：`claude plugin marketplace add <本仓库路径>` 后
 `claude plugin install tw@tw-marketplace`。
+
+## 其他宿主
+
+同一份 `skills/` + `tw/` 是所有宿主的真源，不需要复制框架逻辑。先克隆仓库：
+
+```bash
+git clone https://github.com/penghang1223/tapwitness-ui-automation.git
+cd tapwitness-ui-automation
+```
+
+| 宿主 | 安装方式 | 入口 |
+|---|---|---|
+| Codex CLI / App | 官方插件市场（`/plugins` 搜索 TapWitness）或把 `skills/` 同步到 `~/.codex/skills` | `AGENTS.md` |
+| Cursor | 安装 `.cursor-plugin/plugin.json` 或直接读取 `AGENTS.md` | `AGENTS.md` |
+| Gemini CLI | `gemini extensions install <仓库路径或 URL>`（读取 `gemini-extension.json`） | `GEMINI.md` → `AGENTS.md` |
+| GitHub Copilot | 读取 `.github/copilot-instructions.md` 与 `AGENTS.md`；技能同步到 `~/.copilot/skills` | `AGENTS.md` |
+| Windsurf / Amp / Jules / goose / OpenCode / Aider / Zed / Warp | 读取 `AGENTS.md`；支持技能目录的宿主把 `skills/` 同步过去 | `AGENTS.md` |
+| Qoder / Trae / Qwen / CodeBuddy / Tabnine / OpenHands / Pi | 把 `skills/` 同步到宿主对应目录，按文件执行 | `AGENTS.md` |
+
+没有斜杠命令时，把 `/tw:<name>` 解析为读取 `<插件根>/skills/<name>/SKILL.md` 并严格按步骤执行。插件根用 `TW_PLUGIN_ROOT` 指定，或由 `skills/<name>/SKILL.md` 上两级推导。状态目录仍是 `.claude/workflows/` 与 `.claude/record-workflows/`，不随宿主改名。
+
+也可用安装器建立技能链接。它会创建 `<skills_dir>/<skill>` 与 `<skills_dir>/../tw` 两组链接，保证技能正文里的“上两级 `tw/`”在宿主目录下可解析：
+
+```bash
+python3 tw/tools/install_host.py --list                 # 查看已登记技能目录的宿主
+python3 tw/tools/install_host.py --host codex,gemini    # 安装
+python3 tw/tools/install_host.py --host codex,gemini --check
+python3 tw/tools/install_host.py --host codex --uninstall
+```
+
+POSIX 使用符号链接；Windows 需开发者模式，或手工把整个仓库放到可访问位置并设置 `TW_PLUGIN_ROOT`。只复制单个 `skills/<name>/` 而不保留 `tw/` 时，路径引用会失效。
+
+批量同步到多个宿主可用 `skillshare` 一类工具：把本仓库 `skills/` 作为源目录，同步到各宿主的 skills 目录。完整矩阵与逐宿主说明见 [宿主支持矩阵](hosts.md) 和 [host-protocol](../tw/protocols/host-protocol.md)。
+
+宿主项目接入仍只需一次 `/tw:project-scan`。它会同时写 `AGENTS.md` 与 `CLAUDE.md` 的 TW 标记区间，后续任何宿主的新会话都能看到接入信息。Copilot / Windsurf 需要独立规则文件时，追加：
+
+```bash
+python3 tw/tools/gen_host_entry.py <项目根> --targets agents,claude,copilot,windsurf
+```
+
+这会在宿主项目写 `.github/copilot-instructions.md` 与 `.windsurf/rules/tw.md`，标记外内容保留。
 
 ## 发布
 1. 改 `.claude-plugin/plugin.json` 的 `version`（唯一发布开关）；
@@ -54,8 +95,7 @@ claude plugin install tw@tw-marketplace
   印证领域词位置由内容与外链决定，与品牌名无关。
 
 ## 项目接手
-在宿主项目跑 `/tw:project-scan` 生成 `.claude/project_profile.md` 与脚手架；
-缺 CLAUDE.md 先 `/init`。profile 禁明文密码。
+在宿主项目跑 `/tw:project-scan` 生成 `.claude/project_profile.md` 与脚手架，同时写 `AGENTS.md` 和 `CLAUDE.md` 的 TW 章节；需要项目说明可先 `/init`。profile 禁明文密码。
 
 ## 反馈渠道
 

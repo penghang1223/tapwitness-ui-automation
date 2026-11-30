@@ -25,7 +25,8 @@ import urllib.parse
 from pathlib import Path
 
 try:
-    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 except (AttributeError, OSError):
     pass
 
@@ -206,23 +207,47 @@ def prefilled_url(repo: str, title: str, body: str) -> str:
         repo, urllib.parse.urlencode({"title": title, "body": short}))
 
 
+def unsafe_batch_args(gh, args):
+    return (os.name == "nt" and Path(gh).suffix.lower() in (".cmd", ".bat")
+            and any(re.search(r'[&|<>^%!"()\r\n]', arg) for arg in [gh] + args))
+
+
 def gh_ready():
-    if shutil.which("gh") is None:
-        return False, "未安装 gh CLI（https://cli.github.com）"
-    r = subprocess.run(["gh", "auth", "status"], capture_output=True, text=True)
+    gh = shutil.which("gh")
+    if gh is None:
+        return None, "未安装 gh CLI（https://cli.github.com）"
+    if unsafe_batch_args(gh, []):
+        return None, "gh 批处理路径包含 shell 特殊字符，请使用 gh.exe"
+    try:
+        r = subprocess.run([gh, "auth", "status"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=60)
+    except subprocess.TimeoutExpired:
+        return None, "gh 登录检查超时"
+    except OSError as exc:
+        return None, "无法运行 gh 登录检查：%s" % exc
     if r.returncode != 0:
-        return False, "gh 未登录，请先执行 gh auth login"
-    return True, ""
+        return None, "gh 未登录，请先执行 gh auth login"
+    return gh, ""
 
 
-def create_issue(repo: str, title: str, body: str, label: str):
+def create_issue(gh: str, repo: str, title: str, body: str, label: str):
     """返回 (ok, url, message)。失败时远端状态可能未知，交由调用方核对。"""
     with tempfile.NamedTemporaryFile("w", suffix=".md", encoding="utf-8", delete=False) as fh:
         fh.write(body)
         body_file = fh.name
     try:
-        base = ["gh", "issue", "create", "--repo", repo, "--title", title, "--body-file", body_file]
-        r = subprocess.run(base + ["--label", label], capture_output=True, text=True)
+        base = [gh, "issue", "create", "--repo", repo, "--title", title, "--body-file", body_file]
+        args = base + ["--label", label]
+        # Windows 批处理由系统 shell 解析，拒绝可能改变命令含义的字符。
+        if unsafe_batch_args(gh, args):
+            return False, "", "gh 批处理路径或参数包含 shell 特殊字符，请使用 gh.exe"
+        try:
+            r = subprocess.run(args, capture_output=True, text=True, encoding="utf-8",
+                               errors="replace", timeout=60)
+        except subprocess.TimeoutExpired:
+            return False, "", "gh 创建 Issue 超时"
+        except OSError as exc:
+            return False, "", "无法运行 gh 创建 Issue：%s" % exc
         if r.returncode != 0:
             return False, "", (r.stderr or r.stdout).strip()[:300]
         m = re.search(r"https://github\.com/[^\s]+/issues/\d+", r.stdout)
@@ -251,8 +276,8 @@ def submitted_status(entry):
 
 
 def submit_pending(project_root, queue_path, pending, ledger, repo, label):
-    ok, why = gh_ready()
-    if not ok:
+    gh, why = gh_ready()
+    if gh is None:
         print("ERROR：%s。反馈仍保留在本地队列，未丢失。" % why)
         title, body = build_issue({}, pending[0][1], project_root.name)
         print("人工提交：%s" % prefilled_url(repo, title, body))
@@ -274,12 +299,15 @@ def submit_pending(project_root, queue_path, pending, ledger, repo, label):
             rewrite_queue(queue_path, lines, idx, submitted_status(entry), cells)
             print("  [SKIP] 已提交过并修复队列状态：%s" % title)
             continue
+        if unsafe_batch_args(gh, [repo, title, label, tempfile.gettempdir()]):
+            print("ERROR：gh 批处理路径或参数包含 shell 特殊字符，请使用 gh.exe。")
+            return 1
         entry = {"key": key, "title": title, "url": "", "date": today,
                  "status": "pending", "repo": repo}
         ledger["submitted"].append(entry)
         save_ledger(project_root, ledger)
         body += "\n<!-- tw-feedback:%s -->\n" % key
-        success, url, err = create_issue(repo, title, body, label)
+        success, url, err = create_issue(gh, repo, title, body, label)
         if not success or not url:
             print("ERROR：提交结果待核对：%s" % (err or "未获取 Issue URL"))
             print("请在 %s 核对标识 tw-feedback:%s，再用 --resolve 记录结果。" % (repo, key))

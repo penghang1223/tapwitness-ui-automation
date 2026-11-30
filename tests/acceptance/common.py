@@ -18,6 +18,10 @@ VALR = str(REC_TOOLS / "validate_record_workflow.py")
 GEN8 = str(TOOLS / "gen_dispatchers.py")
 GENR = str(REC_TOOLS / "gen_record_dispatchers.py")
 HANDOFF = str(TOOLS / "gen_handoff.py")
+VALHOSTS = str(TOOLS / "validate_hosts.py")
+GENHOST = str(TOOLS / "gen_host_adapters.py")
+GENENTRY = str(TOOLS / "gen_host_entry.py")
+INSTALLHOST = str(TOOLS / "install_host.py")
 
 KEYS8 = ["1_business", "2_data", "3_assertion", "4_case",
          "5_verify", "6_e2e", "7_report", "8_kb_feedback"]
@@ -49,8 +53,9 @@ def py(*args, cwd=None, env=None, timeout=60):
     """运行 python 脚本，返回 (rc, 合并输出)。"""
     try:
         r = subprocess.run([sys.executable, *map(str, args)], cwd=cwd,
-                           env=env, capture_output=True, text=True, timeout=timeout)
-        return r.returncode, (r.stdout + r.stderr).strip()
+                           env=env, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=timeout)
+        return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
     except subprocess.TimeoutExpired:
         return 124, "TIMEOUT"
 
@@ -59,8 +64,9 @@ def cli(*args, cwd=None, env=None, timeout=120):
     """运行外部命令，返回 (rc, 合并输出)。"""
     try:
         r = subprocess.run(list(map(str, args)), cwd=cwd, env=env,
-                           capture_output=True, text=True, timeout=timeout)
-        return r.returncode, (r.stdout + r.stderr).strip()
+                           capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=timeout)
+        return r.returncode, ((r.stdout or "") + (r.stderr or "")).strip()
     except FileNotFoundError:
         return 127, "command not found: %s" % args[0]
     except subprocess.TimeoutExpired:

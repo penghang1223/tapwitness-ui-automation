@@ -20,6 +20,11 @@
 ### 4-b. 证据落盘
 页面证据写入 `<feature>/page_cache/<slug>/` 并更新 manifest；定位符必须标来源。
 
+### 4-c. iOS 原生定位
+- 确认当前测试上下文是原生界面还是 WebView；从实际无障碍层级记录节点类型、名称与页面来源。系统弹窗和应用内页面分别取证，避免误把两者当成同一页面。
+- 优先评估稳定的 accessibility identifier；其缺失或不唯一时，以当前层级为依据评估 predicate 或 class chain，并将选择理由和实际匹配范围记入计划。
+- 为键盘、系统授权和模拟器/真机差异设定明确前置条件，断言业务可见结果。定位策略参见 [XCUITest 驱动官方文档](https://appium.github.io/appium-xcuitest-driver/12.15/reference/locator-strategies/)。
+
 ## 产出要求
 产出：`stage4_plan.md, stage4_files.md`。文件末尾固定两节：`## Skill 回写记录`、`## 人工介入记录`。
 

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TapWitness 示例</title>
+</head>
+<body>
+  <main>
+    <h1>示例登录</h1>
+    <p>演示账号和密码均为 demo，数据只保存在当前页面。</p>
+    <form id="login">
+      <label for="username">账号</label>
+      <input id="username" name="username" required>
+      <label for="password">密码</label>
+      <input id="password" name="password" type="password" required>
+      <button type="submit">登录</button>
+    </form>
+    <p id="error" role="alert" hidden>账号或密码错误</p>
+    <section id="dashboard" aria-labelledby="dashboard-title" hidden>
+      <h2 id="dashboard-title">任务列表</h2>
+      <ul>
+        <li>检查测试数据</li>
+        <li>执行回归用例</li>
+      </ul>
+      <button id="logout" type="button">退出登录</button>
+    </section>
+  </main>
+  <script>
+    const form = document.querySelector("#login");
+    const error = document.querySelector("#error");
+    const dashboard = document.querySelector("#dashboard");
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const valid = form.elements.username.value === "demo" &&
+                    form.elements.password.value === "demo";
+      error.hidden = valid;
+      dashboard.hidden = !valid;
+      form.hidden = valid;
+    });
+    document.querySelector("#logout").addEventListener("click", () => {
+      form.reset();
+      form.hidden = false;
+      error.hidden = true;
+      dashboard.hidden = true;
+    });
+  </script>
+</body>
+</html>
