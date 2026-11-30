@@ -19,7 +19,7 @@ except (AttributeError, OSError):
 STATIC = [
     ("Phase 0", "manifest JSON 与 license", contracts.c_manifests),
     ("Phase 2", "32 个 SKILL.md frontmatter 与目录名一致", contracts.c_skill_frontmatter),
-    ("Phase 8", "README 命令数/域包表与实际一致", contracts.c_readme_consistency),
+    ("Phase 8", "README 命令数/域包表/版本与实际一致", contracts.c_readme_consistency),
     ("Phase 1", "§15.1 关键文件清单齐全", contracts.c_required_files),
     ("Phase 1", "JSON 模板与反馈注册表可解析", contracts.c_json_assets),
     ("Phase 2", "8 阶段分发器生成器 --check", contracts.c_gen8_check),

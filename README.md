@@ -4,6 +4,8 @@ TapWitness 是一个面向 **UI 自动化测试（UI automation / E2E testing）
 
 以 Claude Code 插件形态发布，同时可在 Codex、Cursor、Gemini CLI、GitHub Copilot、Windsurf、Amp、Jules、goose、OpenCode 等 20+ 编码 agent 中运行。命令前缀固定为 `/tw:*`，换技术栈、换宿主都不用换命令。
 
+> 当前版本：**1.32.0**（以 [.claude-plugin/plugin.json](.claude-plugin/plugin.json) 为准）。
+
 ## Quickstart
 
 给你的编码 agent 装上 TapWitness：[Claude Code](#claude-code) · [Codex CLI](#codex-cli) · [Cursor](#cursor) · [Gemini CLI](#gemini-cli) · [GitHub Copilot](#github-copilot) · [Windsurf](#windsurf) · [Amp](#amp) · [Jules](#jules) · [goose](#goose) · [OpenCode](#opencode) · [其他 agent](#其他-agent)
@@ -176,6 +178,39 @@ python3 tw/tools/gen_host_entry.py <项目根>
 python3 tw/tools/gen_host_entry.py <项目根> --check
 ```
 
+## 从零创建测试工程
+
+如果项目里还没有测试工程，先用 `/tw:project-init` 建骨架，再接入工作流。它只接受**不存在或仅含 `.git` 的空目录**；已有文件时停止，不覆盖、不清空。
+
+```text
+/tw:project-init
+```
+
+命令会确认目标目录和技术栈，然后调用：
+
+```bash
+python3 "<插件根>/tw/tools/init_project.py" --target "<目标目录>" --pack playwright-python
+```
+
+生成内容：
+
+| 文件 | 内容 |
+|---|---|
+| `README.md` | 安装依赖、配置 `TW_BASE_URL`、运行冒烟测试的步骤 |
+| `requirements.txt` | `playwright` |
+| `tests/test_smoke.py` | 打开被测地址并断言主页可见；未配置地址时明确跳过 |
+| `pages/__init__.py` | 页面对象包占位 |
+| `CLAUDE.md` / `AGENTS.md` | 项目说明与 TW 接入占位 |
+| `.gitignore` | `.venv/`、`page_cache/`、`screenshots/`、`storage_state.json`、`.current` |
+
+初始化后按顺序执行：
+
+1. 按生成的 README 创建虚拟环境，安装 Playwright 与 Chromium。
+2. 设置 `TW_BASE_URL` 为有权访问的被测地址，运行 `python -m unittest discover -s tests -v`。
+3. 在该工程内执行 `/tw:project-scan`，再执行 `/tw:new-feature <功能名>`。
+
+限制：当前只有 Playwright + Python 模板；iOS Appium、Android Appium、Airtest 尚无经过验证的初始化模板。`project-init` 不会安装依赖、不会创建业务应用，也不会把"未配置地址导致跳过"报告为验证通过。
+
 ## The Basic Workflow
 
 1. **project-scan** —— 识别技术栈、生成 profile 与状态目录，确认域包。
@@ -226,15 +261,52 @@ python3 tw/tools/gen_host_entry.py <项目根> --check
 
 ### 命令（32）
 
-8 阶段工作流 22 个：`new-feature`、`business-context`、`ui-test-data`、`ui-test-assertion`、
-`ui-test-case`、`verify`、`ui-test-e2e`、`report`、`wiki-feedback`、`workflow-status`、
-`workflow-next`、`workflow-bypass`、`auto`、`auto-full`、`continue`、`project-scan`、
-`env-setup`、`feedback`、`dump-page`、`ui-test-diagnosis`、`setup-mcp`、`ui-test-extend`。
+#### 8 阶段工作流（22）
 
-录制驱动工作流 9 个：`record-feature`、`record-capture`、`record-casegen`、`record-dev`、
-`record-run`、`record-review`、`record-auto`、`record-status`、`record`（独立工具，不进状态机）。
+| 命令 | 作用 |
+|---|---|
+| `/tw:new-feature` | 新建 8 阶段 feature，初始化 `state.json`、`.current` 与看板 |
+| `/tw:business-context` | 阶段 1：业务知识召回，前置确认门 / 实质缺口门 / 用例审核门 |
+| `/tw:ui-test-data` | 阶段 2：测试数据构造，验证数据在被测端可见 |
+| `/tw:ui-test-assertion` | 阶段 3：断言设计，三维分类、两层覆盖与路由 |
+| `/tw:ui-test-case` | 阶段 4：用例开发，DOM 分级采集、冲突对照、plan 审查与编码 |
+| `/tw:verify` | 阶段 5：本地验证，失败归因与 ≤7 轮探查修复 |
+| `/tw:ui-test-e2e` | 阶段 6：端到端 / 全量回归，flaky quarantine 四步 |
+| `/tw:report` | 阶段 7：开发汇报、覆盖率与待确认项 |
+| `/tw:wiki-feedback` | 阶段 8：知识反哺，坑点按三层路由写回 |
+| `/tw:workflow-status` | 只读查看 8 阶段进度、完成度与下一个命令 |
+| `/tw:workflow-next` | 按 `current_stage` 推进到下一阶段命令 |
+| `/tw:workflow-bypass` | 按 `target_stage-1` 跳过一个阶段并写 `bypasses` |
+| `/tw:auto` | 半自动推进，阶段 1/3/4/5 出口暂停 |
+| `/tw:auto-full` | 全自动推进，无暂停；校验器 ERROR 或轮次用尽即停 |
+| `/tw:continue` | 按 `state.mode` 从暂停点恢复，不重跑已完成阶段 |
+| `/tw:project-scan` | 接入现有项目：扫描技术栈，生成 profile 与脚手架 |
+| `/tw:env-setup` | 检查并补齐运行环境（依赖、conftest、驱动） |
+| `/tw:feedback` | 预览并提交域层坑点到框架仓库 Issue |
+| `/tw:dump-page` | 抓取 DOM / 截图 / a11y 树到 `page_cache/` |
+| `/tw:ui-test-diagnosis` | 失败五分类诊断与归因 |
+| `/tw:setup-mcp` | 配置移动端设备 MCP |
+| `/tw:ui-test-extend` | 基于已开发完成的用例派生新场景 |
 
-新建测试工程 1 个：`project-init`。
+#### 录制驱动工作流（9）
+
+| 命令 | 作用 |
+|---|---|
+| `/tw:record-feature` | 新建录制 feature 与 `record_state.json` |
+| `/tw:record-capture` | 阶段 1：录制主流程（1e 人工核对录制结果） |
+| `/tw:record-casegen` | 阶段 2：拆解录制、派生用例 |
+| `/tw:record-dev` | 阶段 3：写用例代码（3a plan） |
+| `/tw:record-run` | 阶段 4：执行并修复（最多 7 轮） |
+| `/tw:record-review` | 阶段 5：独立审核与用例逐条对账 |
+| `/tw:record-auto` | 录制工作流半自动 / 全自动推进 |
+| `/tw:record-status` | 只读查看录制进度 |
+| `/tw:record` | 单次录制代码骨架，不进状态机 |
+
+#### 工程初始化（1）
+
+| 命令 | 作用 |
+|---|---|
+| `/tw:project-init` | 从空目录创建 Playwright + Python 测试骨架，再交给 `project-scan` |
 
 ### 域包
 

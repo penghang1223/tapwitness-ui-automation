@@ -59,9 +59,12 @@ def c_readme_consistency():
     missing = [n for n in skill_names() if n not in text]
     packs = [p.name for p in PACKS.iterdir() if p.is_dir() and (p / "pack.yaml").exists()]
     missing_packs = [p for p in packs if p not in text]
-    ok = not missing and not missing_packs and "32" in text
-    return ok, ("PASS / README 覆盖 32 命令 + 4 域包") if ok else \
-        "FAIL / 缺命令 %s 缺域包 %s" % (missing[:4], missing_packs)
+    plugin = json.loads(read(ROOT / ".claude-plugin" / "plugin.json"))
+    version = str(plugin.get("version") or "")
+    ok = (not missing and not missing_packs and "32" in text and
+          bool(version) and version in text)
+    return ok, ("PASS / README 覆盖 32 命令 + 4 域包 + v%s" % version) if ok else \
+        "FAIL / 缺命令 %s 缺域包 %s 版本 %s" % (missing[:4], missing_packs, version)
 
 
 def c_required_files():
