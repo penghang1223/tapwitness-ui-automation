@@ -1,201 +1,251 @@
-#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""8 阶段工作流分发器生成器（单一模板 + STAGES 参数字典）。
+"""gen_dispatchers.py — 从统一模板渲染 8 个阶段分发器 SKILL.md
 
-护栏（见架构规格 §10.2）：
-  1. 引用契约：渲染内容中出现的 tw/**.md|yaml|py 路径必须真实存在；默认渲染和 --check 都执行。
-     默认渲染时若失败必须 abort，不得写入任何文件。
-  2. 零耦合断言：渲染内容不得出现 record-workflows / record_state。
-  3. 覆盖护栏（仅 --check）：含 [TW 阶段N] 的 skill 必须是 STAGES 登记的对应命令。
+用法：python gen_dispatchers.py [--check]
+  默认：渲染写入 skills/<command>/SKILL.md
+  --check：渲染到内存与实际文件 diff（漂移检查，CI 护栏）
+两种模式均附带：引用契约（模板中具体 tw/ 路径必须存在）与零耦合断言
+（渲染内容不得出现录制工作流状态标识）。
 
-用法：
-  python tw/tools/gen_dispatchers.py           # 渲染并写入 skills/
-  python tw/tools/gen_dispatchers.py --check   # 只 diff，漂移/缺失退出码 1
+设计：阶段分发器只有阶段参数差异，模板单一来源，防止手工漂移。
+元命令（workflow-*、new-feature）与辅助命令（diagnosis/dump-page/project-scan）
+逻辑各异，手写维护，不由本脚本生成。
+阶段 5（verify）含失败回拨等特殊逻辑，通过模板占位符（gate_check_extra /
+step3_extra / step4_extra / closing）纳入生成器，不再手工维护。
 """
-import sys
+
 import re
-import argparse
+import sys
 from pathlib import Path
 
-try:
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-except Exception:
-    pass
-
-ROOT = Path(__file__).resolve().parents[2]
-SKILLS = ROOT / "skills"
-
-STAGES = {
-    1: dict(command="business-context", title="业务知识召回", stage_key="1_business",
-            triggers="业务知识召回 / 需求背景 / PRD / KB / 用例清单 / business context",
-            review_gate="（**强制**：用例清单审核门）",
-            gate_check_extra="入口阶段，无前置阶段；三道门见本阶段域包指令。",
-            step3_extra="同时加载 pack.yaml.kb.recall_protocol 指向的召回协议。",
-            exec_notes="按域包指令执行前置确认门 → 召回 → 完整性检查 → 用例派生 → 实质缺口门 → 用例审核门。",
-            closing="三道门未全部通过不得进入 Exit Gate。"),
-    2: dict(command="ui-test-data", title="测试数据构造", stage_key="2_data",
-            triggers="测试数据 / 造数 / 前置数据 / 数据可见性 / test data",
-            review_gate="（无强制审查门）",
-            gate_check_extra="阶段边界见 tw/protocols/stage-registry.md。",
-            step3_extra="",
-            exec_notes="按域包指令定数据方案并验证数据在被测端可见；数据计划写入 stage2_data.md。",
-            closing=""),
-    3: dict(command="ui-test-assertion", title="断言设计", stage_key="3_assertion",
-            triggers="断言 / 校验点 / severity / 路由 / assertion",
-            review_gate="（**强制**：断言审核门）",
-            gate_check_extra="阶段边界见 tw/protocols/stage-registry.md。",
-            step3_extra="",
-            exec_notes="按域包指令做三维分类、两层覆盖与路由；方法规则见 tw/protocols/assertion-protocol.md。",
-            closing="route_provisional 为 true 的断言须在阶段 4 用真实 DOM 修订。"),
-    4: dict(command="ui-test-case", title="用例开发", stage_key="4_case",
-            triggers="写用例 / 生成测试代码 / 页面对象 / DOM / plan / case development",
-            review_gate="（**强制**：plan 审查门）",
-            gate_check_extra="阶段边界见 tw/protocols/stage-registry.md。",
-            step3_extra="references/substeps 随阶段指令一并加载。",
-            exec_notes="执行 4-0 中英双语查重 → 4-pre 分级采集 DOM → 4a-0 冲突对照 → 4a plan 审查 → 4b 编码；每个定位符必须标来源。",
-            closing="stage4_plan.md 必须含 DOM 冲突修订表与 steps→方法映射。"),
-    5: dict(command="verify", title="本地验证", stage_key="5_verify",
-            triggers="跑测试 / 本地验证 / 修测试 / 探查修复循环 / verify / 失败归因",
-            review_gate="（无强制审查门）",
-            gate_check_extra="特殊分支与失败回拨以 tw/protocols/gate-protocol.md §2 / §4.3 为准。",
-            step3_extra="substeps 在 Exit Gate 步骤中执行（如 runner 注册）。",
-            exec_notes="按域包指令跑单测并按断言三维字段归因；≤7 轮，禁止放宽断言迁就实现。",
-            closing="失败路径的 mode 分支见 tw/protocols/gate-protocol.md §4.3。"),
-    6: dict(command="ui-test-e2e", title="端到端", stage_key="6_e2e",
-            triggers="全量回归 / 端到端 / flaky / 不稳定用例 / e2e",
-            review_gate="（无强制审查门）",
-            gate_check_extra="阶段边界见 tw/protocols/stage-registry.md。",
-            step3_extra="",
-            exec_notes="按域包指令跑全量回归并做 flaky quarantine 四步治理。",
-            closing=""),
-    7: dict(command="report", title="开发汇报", stage_key="7_report",
-            triggers="开发汇报 / 覆盖率 / 待确认项 / 完成报告 / report",
-            review_gate="（无强制审查门）",
-            gate_check_extra="阶段边界见 tw/protocols/stage-registry.md。",
-            step3_extra="",
-            exec_notes="按域包指令产出四项汇报 + 介入点汇总。",
-            closing=""),
-    8: dict(command="wiki-feedback", title="知识反哺", stage_key="8_kb_feedback",
-            triggers="知识反哺 / 写回知识库 / KB / 闭环 / wiki feedback",
-            review_gate="（无强制审查门）",
-            gate_check_extra="阶段边界见 tw/protocols/stage-registry.md。",
-            step3_extra="按 pack.yaml.kb.writeback_protocol 加载写回协议。",
-            exec_notes="按 kb.writeback 策略把阶段坑点写回 KB，完成闭环。",
-            closing=""),
-}
+PLUGIN_ROOT = Path(__file__).resolve().parents[2]
+SKILLS_DIR = PLUGIN_ROOT / "skills"
 
 TEMPLATE = """---
 name: {command}
-description: "[TW 阶段{num}] {title}。<触发词：{triggers}>"
+description: >
+  [TW 阶段{num}] {title}通用入口（{stack_agnostic}）。按项目 profile 自动加载激活域包
+  （playwright/ios-appium/android 等）的阶段 {num} 指令。{triggers}
 ---
 
-# /tw:{command} — {title}
+# /tw:{command} — 阶段 {num}：{title}
 
-> 本技能是 TW 框架 L0 的薄分发器，只做五步编排；门禁与做法的真相源是协议与域包指令，本文件不复述条款。
-> 本 plugin 根目录下的 tw/ 子目录（相对本 SKILL.md 为 ../../tw/）；路径不确定就搜索 **/tw/protocols/gate-protocol.md。无斜杠命令的宿主按 tw/protocols/host-protocol.md §2 把本命令解析为读取本 SKILL.md 并执行。
+> 本 skill 是 TW 框架的薄分发器，不含任何技术栈内容。
+> 框架文件定位：本 plugin 根目录下的 `tw/` 子目录（相对本 SKILL.md 为 `../../tw/`）。
+> 若路径无法确定，用 Glob 搜索 `**/tw/protocols/gate-protocol.md` 定位 plugin 根。
 
-## Step 1 · Gate Check
-读取宿主项目 .current 指向的 feature，打开 .claude/workflows/<feature>/state.json，按 tw/protocols/gate-protocol.md §2 的四分支校验 current_stage（本命令对应阶段 {num}，状态键 {stage_key}）；分支 c 的状态写入延后至 Step 3 能力门控通过。{gate_check_extra}
+> 仅显式传 `--pilot <任务名>` 时，先读插件 `docs/runtime-pilot.md`，按 `8-stage` 试点分支调用 `tw/runtime_cli.py`。不得进入下方旧流程或读写其指针。指定阶段须与 plan 返回的阶段 {num} 一致。
 
-## Step 2 · 解析 profile
-按 tw/protocols/gate-protocol.md §3 解析两级 profile 与端解析（pack_by_platform）；记录 paths / run / data_layer / kb / external_sync 与项目坑点表。
+## 固定程序（逐步执行，不得跳步）
 
-## Step 3 · 加载域包
-按 tw/protocols/gate-protocol.md §3.1 检查并加载 `stages."{num}"`；门控通过后再执行 Step 1 待写入的分支 c。能力键门控按 auxiliary 判断，不硬编码域包名。{step3_extra}
+### Step 1 Gate Check
+Read 本 plugin 的 `tw/protocols/gate-protocol.md` 与 `tw/protocols/state-protocol.md`，
+执行 Gate Check 节（N={num}）：读 `.claude/workflows/.current` → `<feature>/state.json`，
+四分支校验 `current_stage`。不满足 → 报告状态并停止。{gate_check_extra}
 
-## Step 4 · 执行阶段指令
-严格按域包阶段指令执行。{exec_notes}
-证据纪律：用例派生见 tw/protocols/case-expansion-protocol.md，断言设计见 tw/protocols/assertion-protocol.md，页面证据落盘见 tw/protocols/dump-artifact-protocol.md。
+### Step 2 解析 profile（三级，多子系统+混合端支持）
+在更新状态前执行 `python -I "<plugin>/tw/runtime_cli.py" resolve --project-root "<项目>" --workflow 8-stage --feature "<feature_name>" --legacy`。使用工具虚拟环境和绝对路径，以 `binding.pack` 选择清单，按 `sources.pack` 相对项目 `.claude/` 读取实际配置。歧义或配置错误时停止，不用根包兜底。
+- 约定读取：混合子系统优先读「项目约定（<platform> 端）」小节，无则读平铺约定；
+  同时读「项目现状偏差」小节（存量写法违反硬规则，新代码**不沿用**）
+- 记录：`pack`、`paths`、`run`、`data_layer`、对应端「项目约定」「项目现状偏差」与
+  「项目坑点表」；`kb`/`external_sync` 从仓库级 project_profile.md 读
 
-## Step 5 · Exit Gate
-按 tw/protocols/gate-protocol.md §4 的五步收尾：①写产出物 ②审查门{review_gate} ③更新状态（只有 Exit Gate 写状态）④坑点三层路由（无新增也要显式写明）⑤刷新看板并运行 `python3 "<插件根>/tw/tools/validate_workflow.py" --workflows-dir .claude/workflows`。插件根为本 SKILL.md 的上两级；工作流目录相对宿主项目根。
+### Step 3 加载域包
+Read 本 plugin 的 `tw/packs/<pack>/pack.yaml`：确认 `stages."{num}".status == implemented`
+（stub → 告警停止）；Read 其 `file` 指向的阶段指令（+ references/substeps 声明的附件）{step3_extra}；
+Read 域包 `pitfalls.md`，与 profile 项目坑点表合并入工作上下文。
+
+### Step 4 执行阶段指令
+按域包 stage{num} 指令执行{exec_notes}{step4_extra}
+
+### Step 5 Exit Gate
+按 gate-protocol.md 的 Exit Gate 节执行五步：
+写产出物（pack.artifacts."{num}" 声明）→ 审查门{review_gate} → 更新 state.json
+→ 坑点三层路由回写 → 刷新 dashboard.md + 运行 validate（非 strict）。
+
 {closing}
-
-## 命令边界
-| 想做的事 | 走哪个 |
-|---|---|
-| 从零理解业务再开发 | 8 阶段 `/tw:new-feature` |
-| 已能手工跑通一条流程，想派生整套用例 | `/tw:record-feature` |
-| 给已有用例加测试点 | `/tw:ui-test-case` |
-| 基于已开发完成的用例派生新场景 | `/tw:ui-test-extend` |
-| 修 bug / 调试失败 | `/tw:ui-test-diagnosis` |
-| 只想录一段代码骨架 | `/tw:record`（不进状态机） |
 """
 
-REF_RE = re.compile(r"tw/[\w./-]+\.(?:md|yaml|py)")
-FORBIDDEN = ("record-workflows", "record_state")
+STAGES = {
+    "1": dict(command="business-context", title="业务知识召回",
+              triggers="触发：开发新模块前 / load business knowledge / 这个模块的业务规则是什么。",
+              exec_notes="，分三段：\n\n"
+                         "1. **召回**：先执行第 0 步「召回来源与范围确认」（强制前置确认门，见 "
+                         "gate-protocol.md Step 2 阶段 1 特例）——列出 profile 实际值（`kb.path` 含 "
+                         "none/失效情形、`paths` 存量代码检索范围、`data_layer` 概要），问用户有无额外材料"
+                         "（PRD/需求文档/接口文档），回显被测模块/页面/功能点范围——manual 暂停等确认，"
+                         "确认前不开始召回；非 manual 记 `review_needed=true` 按默认来源召回"
+                         "（full-auto 产出须标注「召回范围未经用户确认」）。然后从 `profile.kb.path` "
+                         "召回实体、规则、前置条件、页面流程；KB 路径只从 profile 读，禁止硬编码。\n"
+                         "2. **完整性检查**：把依据分为 已确认 / DOM推断 / UNKNOWN / CONFLICT / "
+                         "资料缺失；影响用例派生的实质缺口必须暂停问用户（第 4 步）。\n"
+                         "3. **用例派生 + 审核**：按 `tw/protocols/case-expansion-protocol.md` §0.6 "
+                         "派生正向/边界/负面用例（full/single），只从 confirmed/inferred 派生，"
+                         "无依据不生成；派生后**暂停等用户逐条 keep/merge/delete/edit**"
+                         "（第 6 步强制审核门）。\n\n"
+                         "产出：`stage1_business.md` + `stage1_cases.md` + `stage1_cases.json`。\n"
+                         "覆盖：召回来源与范围（已确认）、页面/操作/跳转条件/异常分支、"
+                         "召回完整性清单、用例清单与审核记录。",
+              review_gate="", next_hint="/tw:ui-test-data"),
+    "2": dict(command="ui-test-data", title="数据准备",
+              triggers="触发：准备测试数据 / 造数 / 这个用例要什么数据。",
+              exec_notes="。数据分层与入口从 `profile.data_layer` 读；验证数据在被测端可见。"
+                         "禁止把项目数据层实现硬编码进域包。",
+              review_gate="", next_hint="/tw:ui-test-assertion"),
+    "3": dict(command="ui-test-assertion", title="断言设计",
+              triggers="触发：设计断言 / 这个流程要验证什么 / 断言走 UI 还是 DB。",
+              exec_notes="。输出双格式：stage3_assertions.md（人读：覆盖模型/三路由/金字塔分析）"
+                         "+ stage3_assertions.json（机器读：结构化断言清单，UI/DB/API 三路由）。"
+                         "DB 断言通道从 `profile.data_layer.db_assert_channel` 读。"
+                         "impl 只写验证语义+路由；未经真实页面/表结构核实的细节标注「待阶段 4 核实」，"
+                         "不在本阶段拍板（防猜测）。",
+              review_gate="（**强制**：写完断言清单暂停等用户确认）", next_hint="/tw:ui-test-case"),
+    "4": dict(command="ui-test-case", title="用例开发",
+              triggers="触发：写用例 / 开发 Page Object / 加测试。",
+              exec_notes="。先完成域包指令声明的前置采集步骤（如 DOM/页面元素分级采集，若域包声明："
+                         "缓存/存量命中免采、断言密集的新页面主动采集、其余延后标注），"
+                         "并以已采集部分对照 stage3 断言——冲突必须登记修订，未采集部分显式延后"
+                         "（标注待执行阶段核实），禁止静默按未经核实的 impl 实现；"
+                         "4a 先出 stage4_plan.md（用例大纲：文件清单/方法设计/数据依赖）并暂停审查；"
+                         "4b 审查通过后写 Page Object + 测试代码，记入 stage4_files.md。"
+                         "**编码风格按三档优先级**：域包硬规则与 L0 协议（PO 边界/断言不得假绿）"
+                         "不可被 profile「项目约定」覆盖（存量冲突记「项目现状偏差」，新代码不沿用）；"
+                         "「项目约定」只定可变点（定位符风格/用例结构/命名规范/fixture/断言风格），"
+                         "缺项或 greenfield → 按域包默认风格基线（该包 references 的 §0："
+                         "playwright-python/ios-appium 为 page_object_guide.md，android-* 为 "
+                         "app_page_guide.md）写并在 plan 里标「默认（§0）」；"
+                         "不强加其他项目风格。",
+              review_gate="（**强制**：plan 阶段暂停等用户确认）", next_hint="/tw:verify"),
+    # 阶段 5（verify）：含失败回拨等特殊逻辑，通过占位符纳入生成器。
+    # gate_check_extra / step3_extra / step4_extra / closing 四个片段必须保持为
+    # 指向协议文件的指针（而非复述协议内容），以免模板基句变更时产生语义漂移。
+    "5": dict(command="verify", title="本地验证",
+              triggers="探查-修复循环（≤7 轮），失败回拨阶段 4。"
+                       "触发：跑一下看看 / 验证改动 / verify / 用例写完了跑跑看。",
+              exec_notes="（跑测试、失败时探查-修复循环 ≤7 轮）。",
+              gate_check_extra="\n特别地，阶段 5 失败回拨后的重跑场景按协议进入"
+                               "（见 gate-protocol.md「特殊分支（阶段 5）」）。",
+              step3_extra="——substeps 在 Exit Gate 时执行，非随阶段指令一并读取",
+              step4_extra="\n- 测试命令从 `profile.run.test_command` 取，不硬编码"
+                          "\n- **强制从磁盘重读** `stage3_assertions.md/.json` 与 `stage4_plan.md`"
+                          "（禁用对话记忆）"
+                          "\n- 归因为定位符/断言不符且缺 DOM 事实 → 按域包指令**按需采集单页**"
+                          "并写回 page_cache（若域包声明）再修；禁止猜着改定位符/断言"
+                          "——阶段 4 分级采集延后的页面在此补事实",
+              review_gate="（判定 human_intervention）",
+              next_hint="/tw:ui-test-e2e",
+              closing="全部通过：提示下一步 `/tw:ui-test-e2e`。\n"
+                      "探查-修复循环用尽仍失败：按 gate-protocol.md「阶段 5 失败路径」处理"
+                      "（状态置位与回拨由协议执行），提示 `/tw:ui-test-diagnosis`。"),
+    "6": dict(command="ui-test-e2e", title="端到端集成",
+              triggers="触发：全量回归 / E2E / 跑完整套件。",
+              exec_notes="。编排器：引用域包内其余阶段文件（pack 内相对路径），完整环境启动 → "
+                         "全量套件 → 报告生成（如 Allure）。运行命令从 profile.run 读。",
+              review_gate="", next_hint="/tw:report"),
+    "7": dict(command="report", title="开发汇报",
+              triggers="触发：开发汇报 / 这个 feature 做完了总结一下。",
+              exec_notes="。收集 4 项：完成了什么（文件清单）/ 测了什么（UI+DB+API 断言覆盖）/ "
+                         "踩了什么坑（本 feature 三层回写清单）/ 待确认项；"
+                         "汇总 state.json 中全部 `human_intervention=true` 的介入点。"
+                         "若 `profile.external_sync` 有配置，按其 trigger 执行外部看板同步。",
+              review_gate="", next_hint="/tw:wiki-feedback"),
+    "8": dict(command="wiki-feedback", title="知识反哺",
+              triggers="触发：反哺知识库 / 把新发现的写回 KB。",
+              exec_notes="。按 `profile.kb.writeback` 模式（auto/manual/off）把本 feature 的业务新知识、"
+                         "坑点写回 KB；KB 的 Ingest 流程遵循 KB 自身的 schema 约定。"
+                         "无 KB（path=none）则产出记录说明后正常收尾。",
+              review_gate="", next_hint="（工作流完成）"),
+}
 
 
 def render(num):
-    s = STAGES[num]
-    text = TEMPLATE
-    for key, value in [("num", num), ("command", s["command"]), ("title", s["title"]),
-                       ("triggers", s["triggers"]), ("review_gate", s["review_gate"]),
-                       ("gate_check_extra", s["gate_check_extra"]), ("step3_extra", s["step3_extra"]),
-                       ("exec_notes", s["exec_notes"]), ("closing", s["closing"]),
-                       ("stage_key", s["stage_key"])]:
-        text = text.replace("{" + key + "}", str(value))
-    return text
+    s = dict(STAGES[num])
+    s.setdefault("gate_check_extra", "")
+    s.setdefault("step3_extra", "")
+    s.setdefault("step4_extra", "")
+    if "closing" not in s:
+        s["closing"] = f"完成后提示下一步 `{s['next_hint']}`（状态推进由 Exit Gate Step 3 按协议执行）。"
+    return TEMPLATE.format(num=num,
+                           stack_agnostic="跨技术栈命令恒定，做法随域包而变", **s)
 
 
-def guard_rendered(text, errors):
-    for match in REF_RE.finditer(text):
-        rel = match.group(0)
-        if not (ROOT / rel).exists():
-            errors.append("引用契约失败：渲染内容引用了不存在的文件 " + rel)
-    for token in FORBIDDEN:
-        if token in text:
-            errors.append("零耦合断言失败：8 阶段渲染内容出现了 " + token)
+def check_refs(contents):
+    """引用契约：渲染内容中出现的具体 tw/ 路径（.md/.yaml/.py）必须真实存在。
 
-
-def guard_coverage(errors):
-    for skill in sorted(SKILLS.glob("*/SKILL.md")):
-        text = skill.read_text(encoding="utf-8")
-        for num in re.findall(r"\[TW 阶段(\d+)\]", text):
-            stage = STAGES.get(int(num))
-            if stage is None or stage["command"] != skill.parent.name:
-                errors.append("覆盖护栏失败：%s 未登记为阶段 %s 的分发器" % (skill.parent.name, num))
+    <占位符> 路径（如 tw/packs/<pack>/pack.yaml）不以扩展名收尾，天然被正则跳过；
+    裸文件名章节引用（如 gate-protocol.md「特殊分支」）不带 tw/ 前缀，不在此契约内。
+    """
+    ok = True
+    seen = set()
+    for content in contents:
+        for m in re.finditer(r"tw/[\w./-]+\.(?:md|yaml|py)", content):
+            rel = m.group(0)
+            if rel in seen:
+                continue
+            seen.add(rel)
+            if not (PLUGIN_ROOT / rel).exists():
+                print(f"  ✗ 引用缺失: {rel}（模板引用的文件不存在，改名/移动须同步模板）")
+                ok = False
+    return ok
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--check", action="store_true", help="只比对，不写入")
-    args = ap.parse_args()
+    # Windows 控制台默认 GBK，强制 UTF-8 输出
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    check = "--check" in sys.argv
+    drift = False
 
-    rendered = {}
-    errors = []
-    for num in sorted(STAGES):
-        text = render(num)
-        rendered[STAGES[num]["command"]] = text
-        guard_rendered(text, errors)
+    rendered = {num: render(num) for num in STAGES}
 
-    if args.check:
-        guard_coverage(errors)
-        for command, text in rendered.items():
-            path = SKILLS / command / "SKILL.md"
-            if not path.exists():
-                errors.append("缺失分发器：" + str(path.relative_to(ROOT)))
-            elif path.read_text(encoding="utf-8") != text:
-                errors.append("分发器漂移：" + str(path.relative_to(ROOT)))
-    else:
-        if errors:
-            print("护栏未通过，abort，未写入任何文件：")
-            for e in errors:
-                print("  ✗ " + e)
-            return 1
-        for command, text in rendered.items():
-            path = SKILLS / command / "SKILL.md"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8")
+    # 引用契约：模板中具体 tw/ 路径必须存在（两种模式都查——坏引用不得写入）
+    if not check_refs(rendered.values()):
+        drift = True
 
-    if errors:
-        print("FAIL：%d 个问题" % len(errors))
-        for e in errors:
-            print("  ✗ " + e)
+    # 零耦合断言：8 阶段分发器不得出现录制工作流的状态目录/文件标识
+    for num, content in rendered.items():
+        for banned in ("record-workflows", "record_state"):
+            if banned in content:
+                print(f"  ✗ 隔离断言: 阶段 {num} 渲染内容含 {banned!r}（两工作流零耦合，禁止交叉引用）")
+                drift = True
+
+    # 覆盖断言：任何含 "[TW 阶段N]" 的 skill 必须在 STAGES 中（防手工分发器逃逸护栏）
+    if check:
+        stage_pat = re.compile(r"\[TW 阶段(\d+)\]")
+        for skill_dir in sorted(SKILLS_DIR.iterdir()):
+            skill_file = skill_dir / "SKILL.md"
+            if not skill_file.is_file():
+                continue
+            m = stage_pat.search(skill_file.read_text(encoding="utf-8"))
+            if m and m.group(1) not in STAGES:
+                print(f"  ✗ 覆盖缺口: {skill_dir.name} 含 [TW 阶段{m.group(1)}] "
+                      f"但不在 STAGES 中（手工分发器无漂移护栏）")
+                drift = True
+
+    if not check and drift:
+        print("结果：FAIL（引用/隔离断言失败，未写入）")
         return 1
-    print("PASS：8 个 8 阶段分发器%s（引用契约 / 零耦合%s）" %
-          ("一致" if args.check else "已生成", " / 覆盖护栏" if args.check else ""))
+
+    for num in STAGES:
+        content = rendered[num]
+        target = SKILLS_DIR / STAGES[num]["command"] / "SKILL.md"
+        if check:
+            if not target.exists():
+                print(f"  ✗ 缺失: {target}")
+                drift = True
+            elif target.read_text(encoding="utf-8") != content:
+                print(f"  ✗ 漂移: {target}")
+                drift = True
+            else:
+                print(f"  ✓ 一致: {target.name} (阶段{num})")
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content, encoding="utf-8")
+            print(f"  [OK] {target}")
+    if check:
+        print("结果：" + ("FAIL（存在漂移/缺失）" if drift else "PASS"))
+        return 1 if drift else 0
     return 0
 
 

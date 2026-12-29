@@ -1,112 +1,86 @@
-# 安装与发布 — TapWitness（见信）
+# TW 框架安装与项目接手指南
 
-## 安装
+## 一、安装框架（每台机器一次）
+
+### 前置
+- Claude Code 已安装（`claude --version` 可用）
+- 有本仓库访问权限（GitHub，或本地克隆）
+
+### 安装
 ```bash
-claude plugin marketplace add penghang1223/tapwitness-ui-automation
+# 方式 A：从 git 仓库（团队推广用，推荐）
+claude plugin marketplace add https://github.com/penghang1223/tapwitness-ui-automation.git
+claude plugin install tw@tw-marketplace
+
+# 方式 B：从本地路径（开发/试用）
+claude plugin marketplace add D:\path\to\tw-workflow
 claude plugin install tw@tw-marketplace
 ```
-新开会话后 `/tw:` 应可见 32 个命令。
 
-本地开发可用目录市场：`claude plugin marketplace add <本仓库路径>` 后
-`claude plugin install tw@tw-marketplace`。
 
-## 其他宿主
+### 验证
+新开 Claude Code 会话，skill 列表应出现 34 个 tw 命令
+（8 阶段工作流 25 个，如 `/tw:new-feature`、`/tw:verify`、`/tw:project-init`、`/tw:live-check`、`/tw:ui-test-lint`；
+录制驱动工作流 9 个，如 `/tw:record-feature`、`/tw:record-capture`，含独立单次录制 `/tw:record`）。
 
-同一份 `skills/` + `tw/` 是所有宿主的真源，不需要复制框架逻辑。先克隆仓库：
+### 升级
+```bash
+claude plugin update tw@tw-marketplace    # 版本变化时生效；重启 Claude Code
+```
+> 开发期本地迭代：版本未变时 update 会跳过，用 uninstall + install 强制刷新。
+
+## 二、发布规范（维护者）
+
+**版本号是唯一发布开关**——不涨版本，队友的 update 拿不到新内容。每次发布：
+
+1. 涨 `.claude-plugin/plugin.json` 的 `version`（语义化：修坑点=patch，加规范/域包=minor，破坏性=major）
+2. `git tag v<version>` + push（含 tag）
+3. 通知队友 `claude plugin update tw@tw-marketplace` + 重开会话
 
 ```bash
-git clone https://github.com/penghang1223/tapwitness-ui-automation.git
-cd tapwitness-ui-automation
+git add -A && git commit -m "release: v1.x.x <摘要>"
+git tag v1.x.x
+git push origin HEAD:refs/heads/release-v1.x.x
+git push origin v1.x.x
 ```
 
-| 宿主 | 安装方式 | 入口 |
-|---|---|---|
-| Codex CLI / App | 官方插件市场（`/plugins` 搜索 TapWitness）或把 `skills/` 同步到 `~/.codex/skills` | `AGENTS.md` |
-| Cursor | 安装 `.cursor-plugin/plugin.json` 或直接读取 `AGENTS.md` | `AGENTS.md` |
-| Gemini CLI | `gemini extensions install <仓库路径或 URL>`（读取 `gemini-extension.json`） | `GEMINI.md` → `AGENTS.md` |
-| GitHub Copilot | 读取 `.github/copilot-instructions.md` 与 `AGENTS.md`；技能同步到 `~/.copilot/skills` | `AGENTS.md` |
-| Windsurf / Amp / Jules / goose / OpenCode / Aider / Zed / Warp | 读取 `AGENTS.md`；支持技能目录的宿主把 `skills/` 同步过去 | `AGENTS.md` |
-| Qoder / Trae / Qwen / CodeBuddy / Tabnine / OpenHands / Pi | 把 `skills/` 同步到宿主对应目录，按文件执行 | `AGENTS.md` |
+> 项目侧无需任何动作：框架是机器级安装，update 后该机器所有 TW 项目同时生效；
+> profile/workflows 数据与框架版本解耦（除非 release notes 声明迁移要求）。
 
-没有斜杠命令时，把 `/tw:<name>` 解析为读取 `<插件根>/skills/<name>/SKILL.md` 并严格按步骤执行。插件根用 `TW_PLUGIN_ROOT` 指定，或由 `skills/<name>/SKILL.md` 上两级推导。状态目录仍是 `.claude/workflows/` 与 `.claude/record-workflows/`，不随宿主改名。
+## 三、项目接手（每个项目一次）
 
-也可用安装器建立技能链接。它会创建 `<skills_dir>/<skill>` 与 `<skills_dir>/../tw` 两组链接，保证技能正文里的“上两级 `tw/`”在宿主目录下可解析：
-
-```bash
-python3 tw/tools/install_host.py --list                 # 查看已登记技能目录的宿主
-python3 tw/tools/install_host.py --host codex,gemini    # 安装
-python3 tw/tools/install_host.py --host codex,gemini --check
-python3 tw/tools/install_host.py --host codex --uninstall
+```
+1. cd 进自动化项目，启动 Claude Code
+2. 说"接手这个项目"或运行 /tw:project-scan
+3. 按提示确认：技术栈匹配结果、profile 各 TODO 字段（base_url/运行命令/数据层/KB 路径）
+4. 新项目/环境不全 → /tw:env-setup 一键补齐（依赖、浏览器内核/模拟器设备、pytest.ini、conftest 钩子、MCP）
+5. 完成后项目内生成：
+   .claude/project_profile.md          适配配置（约定/坑点表都在这）
+   .claude/workflows/                  状态机 + dashboard + HANDOFF
+   CLAUDE.md 工作流章节                 跨会话的"说明书"
 ```
 
-POSIX 使用符号链接；Windows 需开发者模式，或手工把整个仓库放到可访问位置并设置 `TW_PLUGIN_ROOT`。只复制单个 `skills/<name>/` 而不保留 `tw/` 时，路径引用会失效。
+校验脚本和[可选 Web 试点](runtime-pilot.md)需要 PyYAML。建议单独建立工具环境，以下路径均为绝对路径。
 
-批量同步到多个宿主可用 `skillshare` 一类工具：把本仓库 `skills/` 作为源目录，同步到各宿主的 skills 目录。完整矩阵与逐宿主说明见 [宿主支持矩阵](hosts.md) 和 [host-protocol](../tw/protocols/host-protocol.md)。
-
-宿主项目接入仍只需一次 `/tw:project-scan`。它会同时写 `AGENTS.md` 与 `CLAUDE.md` 的 TW 标记区间，后续任何宿主的新会话都能看到接入信息。Copilot / Windsurf 需要独立规则文件时，追加：
-
-```bash
-python3 tw/tools/gen_host_entry.py <项目根> --targets agents,claude,copilot,windsurf
+```sh
+python3 -m venv "$TW_VENV"
+"$TW_VENV/bin/python" -m pip install -r "$TW_PLUGIN/tw/runtime/requirements.txt"
+"$TW_VENV/bin/python" -I "$TW_PLUGIN/tw/tools/validate_workflow.py" --workflows-dir "$PROJECT/.claude/workflows" --profile "$PROJECT/.claude/project_profile.md"
 ```
 
-这会在宿主项目写 `.github/copilot-instructions.md` 与 `.windsurf/rules/tw.md`，标记外内容保留。
+## 四、日常开发
 
-## 发布
-1. 改 `.claude-plugin/plugin.json` 的 `version`（唯一发布开关）；
-2. git tag 与版本一致（`claude plugin tag`）；
-3. 用户侧 `claude plugin update tw@tw-marketplace` + 重开会话生效。
+```
+/tw:new-feature <snake_case_name>   → 从阶段 1 开始
+/tw:workflow-next                   → 跟着走，阶段 1 召回前先确认来源与范围，阶段 3/4 有审查门会停下等你确认
+/tw:verify                          → 阶段 5 探查-修复循环（≤7 轮）
+```
 
-## 可发现性：让别人搜到本框架
-前提：项目必须**公开发布**。本仓库已发布在
-`https://github.com/penghang1223/tapwitness-ui-automation`（公开）。
-搜索引擎与 GitHub 索引需要时间；只有本地文件时，任何人搜任何关键词都搜不到。
+## 五、常见问题
 
-发布清单（✅ 已完成 / ⬜ 仍待做）：
-- ✅ 公开 GitHub 仓库，仓库名带领域词 `tapwitness-ui-automation`
-  （单用 `TW` 或纯造词不会被领域词命中）。
-- ✅ 仓库 Description 中英双语，含 `UI 自动化测试 / UI automation / E2E testing`。
-- ✅ Topics：`ui-automation`、`e2e-testing`、`test-automation`、`playwright`、
-  `appium`、`airtest`、`claude-code`、`claude-code-plugin`、`qa`。
-- ✅ `marketplace.json` 含领域词与 `category: testing`；README 首段与
-  「适用场景与关键词」段铺中英检索词。
-- ✅ 远程安装链路实测通过（隔离 `CLAUDE_CONFIG_DIR` 下执行上面两条安装命令：
-  GitHub HTTPS clone → `install tw@tw-marketplace` → `enabled: true, v1.31.0`）。
-- ⬜ 提交到 Claude 插件目录站收录。
-- ⬜ 至少发一篇中文介绍文章（掘金 / 知乎 / 公众号）链接回仓库——
-  长尾词的实际排名载体是文章与内容站，不是仓库页面本身。
-- ⬜ `claude plugin tag` 与 version 对齐的 git tag。
-
-现实预期：
-- 搜 `UI 自动化` / `ui automation` 这类大词：被 Selenium、Playwright、
-  Appium、UiPath 与大量教程占据，新项目基本进不了前列。
-- 搜长尾组合词（`Claude Code UI 自动化`、`Playwright 用例工作流`、
-  `UI 自动化 门禁 状态机`）：靠上述元数据 + 文章可以命中。
-- 搜品牌名 `TapWitness`：合成造词零同名，命中率最高。品牌名决定「认出你」，
-  副标题与 description 里的领域词决定「被领域词搜到」。
-
-### 命名评估实测（2026-11-20）
-- `"TapWitness"` 精确检索：**零同名项目**，但未被收录前搜索引擎会拆词兜底，
-  返回 The Witness 游戏 / Witness HQ / TapVisit 等噪声；需仓库页 + 一篇外链文章压住。
-- `witness` 词根在 AI 编码 agent 领域已有语义邻居：`taskwitness`（npm，
-  「No evidence = no green check」）、`witness-recorder`（npm）、
-  `Witness`（CNCF in-toto）。无同名撞车，但语义区分度低于预期。
-- 带 `UI automation / Claude Code` 检索时，结果全为 Chrome MCP 教程、
-  Momentic、webapp-testing skill、computer use 文档等内容站，
-  印证领域词位置由内容与外链决定，与品牌名无关。
-
-## 项目接手
-在宿主项目跑 `/tw:project-scan` 生成 `.claude/project_profile.md` 与脚手架，同时写 `AGENTS.md` 和 `CLAUDE.md` 的 TW 章节；需要项目说明可先 `/init`。profile 禁明文密码。
-
-## 反馈渠道
-
-仓库 Issues 已启用，并配好 `tw-feedback` 标签与
-`.github/ISSUE_TEMPLATE/tw-feedback.yml` 结构化表单。
-宿主项目里执行 `/tw:feedback` 会先预览坑点，用户确认后通过 `gh issue create` 提交；
-使用者需自行安装并登录 GitHub CLI，未登录时反馈保留在本地队列不丢失。
-维护者合入域包后更新 `tw/protocols/feedback_absorbed.json` 并涨版本。
-
-## FAQ
-- 命令名不变，做法由域包吸收；换栈只需换 pack。
-- 状态文件是唯一真相源，跨会话从 `.current` 恢复。
-- 两条工作流零耦合，看板与状态目录互不干扰。
-- 反馈默认预览，确认后提交；设 `feedback_channel.auto_submit: false` 可保持预览模式。
+| 现象 | 处理 |
+|---|---|
+| 命令提示"未接入 TW" | 跑 `/tw:project-scan` |
+| 阶段提示 stub 告警 | 当前域包该阶段是骨架，需人工补写域包阶段指令 |
+| validate 报 .current 缺失 | 零任务不要求指针。已有任务时核对宿主路径，再将本线指针指向实际任务 |
+| plugin update 显示 already latest | 版本号未变；开发期用 uninstall+install 刷新 |

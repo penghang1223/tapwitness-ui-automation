@@ -1,49 +1,69 @@
-# Stage Registry — 8 个槽位恒定
+# Stage Registry（阶段槽位注册表 v1.0)
 
-| # | 槽位 id | 阶段 | 命令 | 默认产出 |
-|---|---|---|---|---|
-| 1 | 1_business | 业务知识 | business-context | stage1_business.md + stage1_cases.json |
-| 2 | 2_data | 数据准备 | ui-test-data | stage2_data.md |
-| 3 | 3_assertion | 断言设计 | ui-test-assertion | stage3_assertions.json |
-| 4 | 4_case | 用例开发 | ui-test-case | stage4_plan.md |
-| 5 | 5_verify | 本地验证 | verify | stage5_verify.log |
-| 6 | 6_e2e | 端到端 | ui-test-e2e | stage6_e2e.md |
-| 7 | 7_report | 开发汇报 | report | stage7_report.md |
-| 8 | 8_kb_feedback | 知识反哺 | wiki-feedback | stage8_kb_feedback.md |
+> 8 阶段是 UI 自动化测试开发的通用活动模型，槽位跨技术栈恒定。
+> 命令名跨项目恒定；每个槽位的具体做法由激活域包的 stages/ 指令提供。
 
-## 强制重读规则
-下游阶段必须从磁盘重读上游产出（不依赖对话记忆）：阶段 3 读 stage1_cases.json；阶段 4 读 stage3_assertions.json；阶段 5 读 stage3/stage4 产出；阶段 6/7 读全部产出。
-槽位契约 C1：8 槽位齐全、status ∈ {implemented, stub}；stub 时 /tw:workflow-next 告警并停止推进。
-工作流外边界：给已有用例加测试点走 /tw:ui-test-case；派生新场景走 /tw:ui-test-extend；修 bug 走 /tw:ui-test-diagnosis。
+## 1. 槽位定义
 
-## §6 阶段关键纪律（域包阶段指令只引用本节章节号，不复述条款）
+| # | 槽位 id | 阶段名 | 命令 | 通用目的 | 默认产出 |
+|---|---|---|---|---|---|
+| 1 | `1_business` | 业务知识 | `/tw:business-context` | **先与用户确认召回来源与范围（强制前置确认门，第 0 步）**，召回被测模块的业务实体、规则、前置条件、页面流程；**从已确认依据派生用例清单（full/single）并经强制人工审核（第 6 步）** | stage1_business.md + stage1_cases.md + .json |
+| 2 | `2_data` | 数据准备 | `/tw:ui-test-data` | 确定/构造测试数据，验证 App/Web 端可见 | stage2_data.md |
+| 3 | `3_assertion` | 断言设计 | `/tw:ui-test-assertion` | 每个验证点的断言方式与路由（UI/DB/API），**强制审查门** | stage3_assertions.md + .json |
+| 4 | `4_case` | 用例开发 | `/tw:ui-test-case` | Page Object + 测试代码（先 plan 后码），**强制审查门** | stage4_plan.md + stage4_files.md |
+| 5 | `5_verify` | 本地验证 | `/tw:verify` | 跑通 + 探查-修复循环（≤7 轮）；失败回拨阶段 4 | stage5_verify.log |
+| 6 | `6_e2e` | 端到端 | `/tw:ui-test-e2e` | 完整环境 + 全量回归 + 报告 | stage6_e2e.md |
+| 7 | `7_report` | 开发汇报 | `/tw:report` | 汇总：做了什么、测了什么、坑、人工介入点 | stage7_report.md |
+| 8 | `8_kb_feedback` | 知识反哺 | `/tw:wiki-feedback` | 踩坑/新知识写回 KB，闭环 | stage8_kb_feedback.md |
 
-### §6.2 阶段 1 三道门（顺序固定，最容易做错）
+辅助命令（非阶段槽位）：
 
-1. **前置确认门（第 0 步，召回之前）**：列出 profile 实际值（`kb.path` 含 none/失效、`paths` 存量代码检索范围、`data_layer` 概要），问用户有无额外材料（PRD/需求/接口文档），回显被测模块/页面/功能点范围。manual 模式暂停等确认，**确认前不开始召回**。非 manual 记 `review_needed=true`，full-auto 产出顶部标注「⚠️ 召回范围未经用户确认」。
-2. **实质缺口门（第 4 步，条件触发）**：把依据分为 已确认 / DOM 推断 / UNKNOWN / CONFLICT / 资料缺失；影响用例派生的缺口暂停问用户，选项 `[provide]` / `[confirm]` / `[single]`。无缺口则不触发，不得强行暂停。
-3. **用例审核门（第 6 步，强制）**：展示 编号/标题/类别/依据/证据级别/优先级/AI 建议，逐条 `[keep]` / `[merge]` / `[delete]` / `[edit]`；AI 必须主动给合并/删除建议。非 manual 时产出顶部标注「⚠️ 用例清单未经用户审核」。
+| 命令 | 角色 |
+|---|---|
+| `/tw:new-feature` | 入口：初始化工作流 |
+| `/tw:workflow-status` / `/tw:workflow-next` / `/tw:workflow-bypass` | 元命令：状态/下一步/跳阶段 |
+| `/tw:ui-test-diagnosis` | 兜底：失败深度诊断（业务/数据/环境类） |
+| `/tw:dump-page` | 辅助：抓取页面 DOM/截图（实现由激活域包提供） |
+| `/tw:project-scan` | 元 skill：探索项目 → 匹配域包 → 组装工作流 |
+| `/tw:project-init` | 元 skill：从空目录初始化 Playwright + Python 测试工程（已有文件时停止，不覆盖） |
 
-**三道门在自动模式下的归属**：semi-auto 的 `/tw:auto` 在阶段 1 出口统一暂停，**同时补做**前置确认与用例审核；用户确认后，阶段条目上的 `review_needed` 按 `gate-protocol.md §4.3` 三值模型清零（edit/skip 记 `human_intervention=true`）。full-auto 不停、不补，`review_needed` 保持 `true`，产出顶部两个 ⚠️ 标注都要写。
-**三道门未全部通过不得进入 Exit Gate。**
+> 阶段 4 的源码证据通道（采信边界、来源标记、版本漂移）见
+> `tw/protocols/source-evidence-protocol.md`；未配置 `profile.frontend` 时不启用。
 
-### §6.3 阶段 4 的 4-pre 与 4a-0
+## 2. 产出物消费链（跨栈不变，属 L0）
 
-- **4-0 重复性检查**：写代码前，中英双语并行搜索 `profile.paths.test_root`（测试文件名关键词 + PO 英文类名），命中即提示重叠。
-- **4-pre DOM 分级采集**（不全部硬采）：缓存/存量 PO 命中 → 免采；断言密集的新页面 → MCP 自动导航/脚本主动采集写入 `page_cache/`；其余 → 延后标注，由阶段 5 按需补采。禁止一次性全量硬采（token 与时间双爆）。
-- **4a-0 DOM 冲突对照**：用已采集的真实 DOM 逐条对照 stage3 断言；`impl` 与 `route` 双轨修订（`route_provisional` 可改路由），冲突必须登记进 `stage4_plan.md` 的「DOM 冲突修订表」。
-- **4a plan 审查门**：文件清单 / PO 方法设计 / 采集状态表 / 冲突修订表 / 断言实现映射 / 阶梯自检 / 项目约定对照。
-- **4b 编码**：每个定位符标来源（`page_cache/xxx#L42` / 存量 PO / codegen），缺页不许猜。正向变体只取会走不同代码分支的组合，不做笛卡尔积。
+```
+stage1_business.md ──→ 阶段 2（数据范围）/ 阶段 4（业务依据）
+stage1_cases.md/.json ──→ 阶段 2（按用例造数）/ 阶段 3（逐用例断言）/ 阶段 4（逐条实现）
+stage2_data.md     ──→ 阶段 4 / 阶段 5
+stage3_assertions.md/.json ──→ 阶段 4（逐条实现）/ 阶段 5（★强制从磁盘重读，禁用对话记忆）
+stage4_plan.md/files.md    ──→ 阶段 5（★强制从磁盘重读）
+stage5_verify.log  ──→ 阶段 6
+stage7_report.md   ──→ 阶段 8（反哺源）
+stage8_kb_feedback.md ──→ KB（闭环回到阶段 1 的知识源）
+```
 
-### §6.4 阶段 5 探查-修复循环（≤7 轮）
+**强制重读规则**：阶段 5 开始前必须从磁盘重读 stage3/stage4 产出——用户可能在阶段 4 之后修改过它们，对话记忆不可信。
 
-每轮：① 跑测试（命令取 `profile.run.test_command`，不硬编码）→ ② 失败优先读 conftest 自动保存的失败现场（`profile.paths.screenshot_dir` 下 `.png` + `.html`）→ ③ 按断言三维字段自动归因（超时→脚本/环境；值不对→产品缺陷；C 类→仅告警）→ ④ 归因为定位符/断言不符且缺 DOM 事实 → **按需采集单页**写回 `page_cache/` → ⑤ 修 → 重跑 → ⑥ 用尽 → `5_verify=failed`，按 `gate-protocol.md §4.3` 四套 mode 分支处理，manual/semi-auto 提示 `/tw:ui-test-diagnosis`。
-**禁止放宽断言迁就实现。**
+## 3. 阶段 → 命令映射（HANDOFF 生成依据）
 
-### §6.5 阶段 6 flaky quarantine 四步
+gen_handoff 工具读本文件 + 激活域包 pack.yaml，生成项目 HANDOFF.md 的映射段。
+映射是常量（命令名跨栈恒定）；域包差异只在阶段指令内容与辅助子步骤（如 ios-appium 的 stage5b register-runner）。
 
-识别（重跑 2–3 次）→ 隔离（标记 skip/xfail + 单独套件）→ 归因（等待 / 数据 / 环境 / 产品）→ 治理（修或转 issue，禁止长期挂着不处理）。
+## 4. 域包槽位契约（约束 C1）
 
-### 引用关系（§13 证据纪律）
+每个域包 pack.yaml 必须声明全部 8 个槽位：
 
-`case-expansion-protocol.md`（禁止凭空生成 / full·single / 三路依据 / 降级策略）由阶段 1 与录制阶段 2 引用；`assertion-protocol.md`（三维分类 / 路由规则 / 等待与断言分离 / DB 五条 / 业务语义封装）由阶段 3 引用；`dump-artifact-protocol.md`（证据落盘唯一位置）由阶段 4 与录制阶段 3 引用。
+- `status: implemented` —— 正常分发
+- `status: stub` —— 占位；`/tw:workflow-next` 遇到 stub 阶段必须显式告警并停止推进（骨架包场景）
+
+## 5. 工作流外边界（何时不走 8 阶段）
+
+| 场景 | 走什么 |
+|---|---|
+| 给已有用例加测试点 | 直接 `/tw:ui-test-case`（无需 new-feature） |
+| **基于已开发完成的用例派生新场景** | 直接 `/tw:ui-test-extend --case <TCxx> "<新场景>"`（无需 new-feature；只差数据 → 并入 parametrize） |
+| 修 bug / 调试失败 | `/tw:ui-test-diagnosis` |
+| 纯探索（看页面结构） | `/tw:dump-page` |
+| **现场验证某一步操作/定位符**（已手动打开目标页面） | `/tw:live-check`（附着当前会话；不写产出、不生成代码；域包需声明 `auxiliary.live-check`） |
+| **存量/新增测试代码规范补扫与分级修复**（随时；不接入强制闸口） | `/tw:ui-test-lint`（先跑域包 `code-boundary`，再跑 L0 style 脚本；A/B/C 分级修复） |

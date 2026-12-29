@@ -1,9 +1,11 @@
 {
   "permissions": {
     "allow": [
-      "Bash(python3:*)",
-      "Bash(python:*)"
-    ],
-    "deny": []
+      "Bash(git add *)",
+      "Bash(git commit -m 'release: v1.11.0 Android 域包增强 — 集成 MCP 工具自动 dump 页面元素 *)",
+      "Bash(git push *)",
+      "Bash(git ls-tree *)",
+      "WebSearch"
+    ]
   }
 }

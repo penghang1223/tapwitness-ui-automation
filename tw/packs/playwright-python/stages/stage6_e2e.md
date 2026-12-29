@@ -1,34 +1,55 @@
-# 阶段 6：端到端（playwright-python 域）
+# 阶段 6：端到端集成（Playwright 域）
 
 ## 目标
-本阶段在 playwright-python 域产出「端到端」所需的事实与文件，为下一阶段提供可核验输入。
+从"单文件跑通"到"完整回归可用"：全量/相关套件在完整环境跑通 + 测试报告产出。
 
 ## 前置输入
-- 从磁盘重读上游产出（禁止依赖对话记忆）；缺文件即停并说明来源。
-- profile 字段 `paths` / `run` / `data_layer` 的相关项。
+- stage5_verify.log（必须 PASS）
+- `profile.run.suite_command`（全量/套件命令）、`profile.run.env_switch`
+- 域包内其余阶段文件（编排引用，pack 内相对路径）
 
 ## 步骤
-### 6-0. 前置检查
-确认输入齐全、profile 已解析、域包能力键可用。
 
-### 6-a. 依协议执行（真相源 stage-registry.md §6.5）
-- 全量回归命令取 `run.suite_command`，不硬编码；从磁盘重读全部上游产出。
-- **flaky quarantine 四步**：识别（重跑 2–3 次）→ 隔离（skip/xfail + 单独套件）→ 归因（等待/数据/环境/产品）→ 治理（修或转 issue）；禁止长期挂着不处理。
+### 1. 环境完整性确认
+- 被测环境可达（profile.run 里的环境）
+- 依赖就绪（离线环境检查 wheel 源/浏览器已装）
+- 测试账号/数据有效（阶段 2 的数据在回归环境仍可见）
 
-### 6-b. 证据落盘
-页面证据写入 `<feature>/page_cache/<slug>/` 并更新 manifest；定位符必须标来源。
+### 2. 执行回归
+- 跑 suite_command（全量或本 feature 相关模块集）
+- 记录：总数 / 通过 / 失败 / 跳过 / 耗时
+- 有 Allure：`--alluredir` 收集结果；`allure serve` 或 `allure generate` 出报告
 
-## 产出要求
-产出：`stage6_e2e.md`。文件末尾固定两节：`## Skill 回写记录`、`## 人工介入记录`。
+### 3. 失败分诊（不自己闷头修）
+- 本 feature 新用例失败 → 回阶段 5 循环
+- 存量用例被本次改动带挂 → 评估是代码影响还是 flaky，按 debug_playbook 分类，必要时 `/tw:ui-test-diagnosis`
+- 环境性失败 → 记录并重跑确认
 
-## 审查门判据
-无强制审查门，按 Exit Gate 收尾。
+### 4. 产出与登记
+- 报告链接/路径记入 stage6_e2e.md
+- 若项目有 CI 登记机制（profile.external_sync），按配置触发
+
+### 5. flaky 治理（quarantine 四步，回归后必做）
+
+回归结果中出现"时过时不过"的用例，按四步治理（参考 box/flaky + quarantine 模式）：
+
+1. **识别**：同一用例本次回归内先败后胜，或 --reruns 命中重跑才过 → 判 flaky
+   （稳定失败不是 flaky，走阶段 5 诊断）
+2. **标记**：`@pytest.mark.flaky`（项目 pytest.ini 需注册该 marker；全角冒号教训见 profile）
+   **marker 未注册时不得在本阶段静默改 pytest.ini**——记为项目层待确认项（走 `/tw:env-setup` E3 或人工补注册），避免未知 marker 告警
+3. **隔离**：flaky 组独立跑、**非阻塞**——不 gate 主回归结论；
+   主报告注明"含 N 个隔离用例"
+4. **台账**：记入 `.claude/workflows/flaky_ledger.md`：
+   `| 用例 | 首次发现 | 复现频率 | 疑似根因 | 状态(隔离/修复中/已除标) |`
+   **隔离不是放弃**：每次 E2E 过台账，修复一个除标一个
+
+## 产出要求（stage6_e2e.md）
+```markdown
+# <feature> E2E 结果
+环境 / 命令 / 结果统计 / 报告位置 / 失败分诊记录 / 遗留风险
+```
 
 ## Exit Gate 输入
 - 产出物：stage6_e2e.md
-- 审查门结论建议：证据齐全则建议通过；有 UNKNOWN/CONFLICT 则列缺口。
-- 坑点候选：无新增则显式写「本阶段无新增坑点」。
-
-## 反模式
-❌ 凭想象写定位符 / 放宽断言迁就实现 / 跳过 Exit Gate。
-✅ 有证据才产出 / 每步可核验 / 五步收尾缺一不可。
+- 坑点候选：环境依赖类（路由：项目层居多）
+- bypass 说明：小改动类 feature 用户可选择 bypass 本阶段（reason 必填，审计留痕）

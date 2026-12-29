@@ -1,432 +1,537 @@
-#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""录制驱动工作流校验器：录制状态机校验 + 定义自检（W3R / W8）。
+"""validate_record_workflow.py — 录制驱动工作流状态机校验器
 
-模式（互斥）：
-  --check-workflow      校验 workflow.yaml 定义（5 槽位 / artifacts / W3R / W8）。
-  默认                  校验 .claude/record-workflows 状态机；省略 --workflows-dir 时取 CWD 下该目录。
-  --strict              WARNING 升级为失败。
+独立于 8 阶段工作流的 tw/tools/validate_workflow.py：不 import、不修改、不共享文件。
+schema 依据 tw/workflows/record-driven/protocols/state-protocol.md。
 
-退出码：有 ERROR，或无 ERROR 但 --strict 且有 WARNING → 1；否则 0。
-与 8 阶段校验器零耦合：不 import 任何其他校验器。
+用法：
+  python validate_record_workflow.py --check-workflow
+      校验工作流自身定义完整性（5 槽位 / 产出物 / pack_path 引用文件存在性 /
+      W3R 能力对账：applies_to_packs ↔ 域包 auxiliary.record 双向 WARNING /
+      W8 反向声明校验：域包录制子树下存在的 *.md 必须在 workflow.yaml 中声明；
+      WARNING 级校验 --strict 均升级为失败）
+
+  python validate_record_workflow.py --workflows-dir <项目>/.claude/record-workflows
+      校验该目录下全部 feature 的 record_state.json
+
+  python validate_record_workflow.py            # 默认按脚本位置推导（同 --check-workflow）
+  --strict                                      # WARNING 也视为失败
+
+校验内容：
+  1. record_state.json schema（顶层字段、5 阶段键、status 枚举、human_intervention 规范）
+  2. current_stage 与各阶段 status 的自洽性（含阶段 4/5 回拨 3）
+  3. done 阶段的产出文件是否存在
+  4. bypasses 与 skipped 阶段的对应关系
+  5. .current 指针有效性
+  6. dashboard.md 与实际 state 的一致性
+  7. 3_case.rework_round 是否超过回拨上限（WARNING）
 """
-import sys
-import re
-import json
+
 import argparse
-from pathlib import Path
+import json
+import importlib
+import re
+import sys
+from pathlib import Path, PurePosixPath
 
-try:
-    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
-except Exception:
-    pass
+# ---- 工作流定义位置 ----
+WORKFLOW_DIR = Path(__file__).resolve().parents[1]          # .../record-driven
+# tw/workflows/record-driven/tools/x.py -> parents[4] = plugin 根（含 tw/）
+PLUGIN_ROOT = Path(__file__).resolve().parents[4]
+WORKFLOW_YAML = WORKFLOW_DIR / "workflow.yaml"
+sys.path.insert(0, str(PLUGIN_ROOT / "tw"))
+from runtime.context import resolve
+from runtime.contracts import load_yaml
 
-ROOT = Path(__file__).resolve().parents[4]
-HERE = Path(__file__).resolve().parents[1]
-PACKS = ROOT / "tw" / "packs"
+policy = importlib.import_module("workflows.record-driven.policy")
 
-STAGE_KEYS = ["1_capture", "2_casegen", "3_case", "4_run", "5_review"]
-COMPLETE = 6
-STATUSES = {"pending", "in_progress", "done", "skipped", "failed"}
-FAILED_ALLOWED = {"4_run", "5_review"}
-STAGE_ARTIFACTS = {
-    "1_capture": ["stage1_record.md"],
-    "2_casegen": ["stage2_cases.md", "stage2_cases.json"],
-    "3_case": ["stage3_plan.md", "stage3_files.md"],
-    "4_run": ["stage4_run.log"],
-    "5_review": ["stage5_review.md"],
-}
-DASH_RE = re.compile(r"\*\*\s*(\d+)\s*/\s*(\d+)\s*完成\*\*\s*\|\s*\*\*\s*(\d+)\s*进行中\*\*\s*\|\s*\*\*\s*(\d+)\s*未启动\*\*")
+STATUS_ENUM = {"pending", "in_progress", "done", "skipped", "failed"}
+WORKFLOW_ID = "record-driven"
+
+# 回拨上限：3_case.rework_round 超过此值时应已停止推进等人工介入
+# （阶段 5 审核「需修」最多 2 轮；阶段 4 自身 7 轮修复用尽也会 +1 回拨，共用计数，故上限取 2）
+REWORK_CAP = 2
+
+errors = []
+warnings = []
 
 
-def load_yaml_dict(path, errors, label):
+def err(feature, msg):
+    errors.append(f"[{feature}] {msg}")
+
+
+def warn(feature, msg):
+    warnings.append(f"[{feature}] {msg}")
+
+
+def parse_iso(value):
+    """宽松校验 ISO-8601，返回是否合法。"""
+    if not isinstance(value, str):
+        return False
+    try:
+        from datetime import datetime
+        datetime.fromisoformat(value)
+        return True
+    except ValueError:
+        return False
+
+
+def _sorted_stage_nums(stages):
+    """数值阶段键升序返回；非数值键忽略（缺槽位由 W1 / 阶段键检查负责报错）。"""
+    return sorted((k for k in stages if str(k).isdigit()), key=lambda x: int(str(x)))
+
+
+def load_workflow_def():
+    """校验宿主时使用与定义自检相同的录制契约。"""
+    wf = load_yaml(WORKFLOW_YAML.read_text(encoding="utf-8"))
+    policy.check_definition(wf)
+    keys = [wf["stages"][str(i)]["key"] for i in range(1, policy.END)]
+    files = {key: wf["artifacts"][str(i)] for i, key in enumerate(keys, 1)}
+    return keys, files, policy.END, wf["failed_allowed"]
+
+
+def validate_feature(feat_dir, stage_keys, artifacts, max_stage, failed_allowed):
+    feature = feat_dir.name
+    state_file = feat_dir / "record_state.json"
+    try:
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        err(feature, f"record_state.json 不是合法 JSON: {e}")
+        return None
+    except OSError as e:
+        err(feature, f"无法读取 record_state.json: {e}")
+        return None
+
+    if not isinstance(state, dict):
+        err(feature, "record_state.json 顶层不是对象")
+        return None
+
+    # ---- 顶层字段 ----
+    for field in ("feature", "workflow", "created", "current_stage", "stages", "bypasses"):
+        if field not in state:
+            err(feature, f"缺顶层字段 {field}")
+
+    if state.get("feature") != feature:
+        err(feature, f"feature 字段 {state.get('feature')!r} 与目录名不一致")
+
+    if state.get("workflow") != WORKFLOW_ID:
+        err(feature, f"workflow 字段应为 {WORKFLOW_ID!r}，实际 {state.get('workflow')!r}"
+                     "（状态文件可能不属于本工作流）")
+
+    if not parse_iso(state.get("created")):
+        err(feature, f"created 不是合法 ISO-8601: {state.get('created')!r}")
+
+    cur = state.get("current_stage")
+    if type(cur) is not int or not 1 <= cur <= max_stage:
+        err(feature, f"current_stage 必须是 1..{max_stage} 的整数，实际 {cur!r}")
+
+    if not isinstance(state.get("bypasses"), list):
+        err(feature, "bypasses 必须是数组")
+
+    mode = state.get("mode")
+    if mode not in ("manual", "semi-auto", "full-auto"):
+        warn(feature, f"mode 值异常: {mode!r}（期望 manual/semi-auto/full-auto）")
+
+    # ---- 阶段键 ----
+    stages = state.get("stages")
+    if not isinstance(stages, dict):
+        err(feature, "stages 必须是对象")
+        return state
+
+    for key in stage_keys:
+        if key not in stages:
+            err(feature, f"缺阶段键 {key}")
+    for key in stages:
+        if key not in stage_keys:
+            warn(feature, f"阶段键 {key} 不在 schema 中（多余键）")
+
+    # ---- 逐阶段校验 ----
+    for key in stage_keys:
+        entry = stages.get(key)
+        if not isinstance(entry, dict):
+            err(feature, f"{key} 必须是对象")
+            continue
+        status = entry.get("status")
+        if not isinstance(status, str) or status not in STATUS_ENUM:
+            err(feature, f"{key}.status 非法: {status!r}")
+            continue
+
+        if "human_intervention" not in entry:
+            err(feature, f"{key} 缺 human_intervention 字段")
+            continue
+        hi = entry.get("human_intervention")
+        if hi is not None and not isinstance(hi, bool):
+            err(feature, f"{key}.human_intervention 必须是 bool 或 null，实际 {hi!r}")
+
+        if status in ("done", "skipped") and hi is None:
+            err(feature, f"{key} 状态为 {status}，human_intervention 不能为 null")
+        if status == "pending" and hi is not None:
+            warn(feature, f"{key} 状态为 pending，human_intervention 应为 null")
+        if hi is True and not entry.get("intervention_note"):
+            err(feature, f"{key}.human_intervention=true 但缺 intervention_note")
+
+        if status == "failed" and key not in failed_allowed:
+            warn(feature, f"{key} 状态为 failed，但本工作流只允许 {failed_allowed} 出现 failed")
+
+        if status == "in_progress" and not entry.get("started_at"):
+            err(feature, f"{key} 状态为 in_progress 但缺 started_at")
+
+    if any(not isinstance(stages.get(k), dict) for k in stage_keys):
+        return None
+    # ---- done 阶段的产出文件 ----
+    for key in stage_keys:
+        entry = stages.get(key) or {}
+        if entry.get("status") == "done":
+            for fname in artifacts.get(key, []):
+                if not (feat_dir / fname).exists():
+                    err(feature, f"{key} 已完成但缺产出文件 {fname}")
+
+    # ---- 回拨轮次上限（协议规定超限应停止推进等人工介入）----
+    rr = (stages.get("3_case") or {}).get("rework_round")
+    if rr is not None:
+        if not isinstance(rr, int) or rr < 0:
+            err(feature, f"3_case.rework_round 必须是非负整数，实际 {rr!r}")
+        elif rr > REWORK_CAP:
+            warn(feature, f"3_case.rework_round={rr} 已超过回拨上限 {REWORK_CAP}"
+                         "——按协议此时应已停止推进、报警人工介入。"
+                         "若人工已决定继续修复，忽略此警告")
+
+    # ---- current_stage 自洽性 ----
+    if isinstance(cur, int):
+        first_unfinished = None
+        for i, key in enumerate(stage_keys, start=1):
+            st = (stages.get(key) or {}).get("status")
+            if st not in ("done", "skipped"):
+                first_unfinished = i
+                break
+        if first_unfinished is None:
+            if cur != max_stage:
+                err(feature, f"全部阶段已完成，current_stage 应为 {max_stage}，实际 {cur}")
+        elif first_unfinished != cur:
+            err(feature, f"current_stage={cur} 与首个未完成阶段 {first_unfinished}（{stage_keys[first_unfinished - 1]}）不一致")
+
+    # ---- bypasses 与 skipped 对账 ----
+    bypasses = state["bypasses"] if isinstance(state.get("bypasses"), list) else []
+    bypass_nums = set()
+    for b in bypasses:
+        if not isinstance(b, dict) or type(b.get("stage")) is not int:
+            err(feature, "bypasses 中的记录必须包含整数 stage")
+        else:
+            bypass_nums.add(b["stage"])
+    skipped_nums = set()
+    for i, key in enumerate(stage_keys, start=1):
+        if (stages.get(key) or {}).get("status") == "skipped":
+            skipped_nums.add(i)
+    for num in skipped_nums - bypass_nums:
+        warn(feature, f"阶段 {num} 状态为 skipped 但 bypasses 中无对应记录")
+    for num in bypass_nums - skipped_nums:
+        warn(feature, f"bypasses 中含阶段 {num}，但该阶段状态不是 skipped")
+    for b in bypasses:
+        if not isinstance(b, dict):
+            continue
+        if len(str(b.get("reason", ""))) < 5:
+            err(feature, f"bypasses 中阶段 {b.get('stage')} 的 reason 少于 5 字符")
+        if not parse_iso(b.get("timestamp")):
+            warn(feature, f"bypasses 中阶段 {b.get('stage')} 的 timestamp 不合法: {b.get('timestamp')!r}")
+
+    return state
+
+
+def classify(state, stage_keys, max_stage):
+    """按 state 分类：completed / in_progress / not_started。"""
+    if not state or not isinstance(state.get("stages"), dict):
+        return "in_progress"
+    if state.get("current_stage") == max_stage:
+        return "completed"
+    statuses = [(state["stages"].get(k) or {}).get("status") for k in stage_keys]
+    if all(s in ("done", "skipped") for s in statuses):
+        return "completed"
+    if all(s == "pending" for s in statuses):
+        return "not_started"
+    return "in_progress"
+
+
+def check_current(states, workflows_dir):
+    current_file = workflows_dir / ".current"
+    if not current_file.exists():
+        err(".current", ".claude/record-workflows/.current 不存在（skill Gate Check 依赖此指针）")
+        return
+    content = current_file.read_text(encoding="utf-8").strip()
+    if content not in states:
+        err(".current", f"指针 {content!r} 对应的功能目录不存在")
+
+
+def check_dashboard(states, workflows_dir, stage_keys, max_stage):
+    dash = workflows_dir / "dashboard.md"
+    if not dash.exists():
+        err("dashboard", "dashboard.md 不存在")
+        return
+    text = dash.read_text(encoding="utf-8")
+
+    actual = {"completed": [], "in_progress": [], "not_started": []}
+    for name, state in states.items():
+        actual[classify(state, stage_keys, max_stage)].append(name)
+
+    m = re.search(r"\*\*(\d+)\s*/\s*(\d+)\s*完成\*\*\s*\|\s*\*\*(\d+)\s*进行中\*\*\s*\|\s*\*\*(\d+)\s*未启动\*\*", text)
+    if m:
+        done_n, total_n, prog_n, unstarted_n = (int(m.group(i)) for i in range(1, 5))
+        if done_n != len(actual["completed"]):
+            warn("dashboard", f"头部已完成={done_n}，state 实际 {len(actual['completed'])}")
+        if prog_n != len(actual["in_progress"]):
+            warn("dashboard", f"头部进行中={prog_n}，state 实际 {len(actual['in_progress'])}")
+        if unstarted_n != len(actual["not_started"]):
+            warn("dashboard", f"头部未启动={unstarted_n}，state 实际 {len(actual['not_started'])}")
+        if total_n != len(states):
+            warn("dashboard", f"头部总计={total_n}，实际功能数 {len(states)}")
+    else:
+        warn("dashboard", "头部统计行格式无法解析（期望：**X / N 完成** | **Y 进行中** | **Z 未启动**；"
+             "dashboard 由 Exit Gate 机器生成，格式见 templates/dashboard.md）")
+
+    for name in states:
+        if name not in text:
+            warn("dashboard", f"功能 {name} 未在 dashboard.md 中登记")
+
+
+def _pack_auxiliary(pack):
+    """读 tw/packs/<pack>/pack.yaml 的 auxiliary 映射；缺包/解析失败返回 None。"""
+    manifest = PLUGIN_ROOT / "tw" / "packs" / pack / "pack.yaml"
+    if not manifest.exists():
+        return None
     try:
         import yaml
-    except ImportError:
-        errors.append("ERROR %s：缺少 PyYAML" % label)
+        data = yaml.safe_load(manifest.read_text(encoding="utf-8")) or {}
+    except Exception:
         return None
-    if not path.exists():
-        errors.append("ERROR %s：文件不存在 %s" % (label, path))
-        return None
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as exc:
-        errors.append("ERROR %s：无法读取 %s（%s）" % (label, path, exc))
-        return None
-    if not text.strip():
-        errors.append("ERROR %s：%s 为空文件" % (label, path))
-        return None
-    try:
-        data = yaml.safe_load(text)
-    except Exception as exc:
-        errors.append("ERROR %s：YAML 非法（%s）" % (label, exc))
-        return None
-    if not isinstance(data, dict):
-        errors.append("ERROR %s：顶层不是 mapping（%s）" % (label, type(data).__name__))
-        return None
-    return data
+    aux = data.get("auxiliary")
+    return aux if isinstance(aux, dict) else {}
 
 
-def file_exists_under(directory, value):
-    if not isinstance(value, str) or not value or Path(value).is_absolute():
+def check_workflow_def(strict=False):
+    """校验工作流自身定义完整性。"""
+    print(f"[INFO] 校验工作流定义: {WORKFLOW_YAML}")
+    if not WORKFLOW_YAML.exists():
+        print(f"  ✗ 缺 workflow.yaml: {WORKFLOW_YAML}")
         return False
     try:
-        path = (directory / value).resolve()
-        path.relative_to(directory.resolve())
-        return path.is_file()
-    except (OSError, RuntimeError, ValueError):
+        wf = load_yaml(WORKFLOW_YAML.read_text(encoding="utf-8"))
+        policy.check_definition(wf)
+    except Exception as e:
+        print(f"  ✗ 无法解析 workflow.yaml: {e}")
+        return False
+    # 空文件已被 or {} 兜底（workflow_id/W1 会报 FAIL）；列表/标量顶层须干净 FAIL 而非崩溃
+    if not isinstance(wf, dict):
+        print(f"  ✗ workflow.yaml 顶层不是映射（{type(wf).__name__}，列表/标量；应为 key: value 结构）")
         return False
 
+    ok = True
+    warned = False  # WARNING 级问题（W3R 能力对账 / W8 反向声明）；--strict 时升级为失败
 
-def check_stage(pack_dir, stage, errors):
-    cfg = load_yaml_dict(HERE / "workflow.yaml", errors, "workflow")
-    pack = load_yaml_dict(pack_dir / "pack.yaml", errors, "pack " + pack_dir.name)
-    if cfg is None or pack is None:
-        return
-    if pack.get("pack_id") != pack_dir.name:
-        errors.append("ERROR %s：pack_id 与目录名不一致" % pack_dir.name)
-    applies = cfg.get("applies_to_packs")
-    if not isinstance(applies, list) or pack_dir.name not in applies:
-        errors.append("ERROR %s：域包未列入录制工作流" % pack_dir.name)
-    aux = pack.get("auxiliary")
-    record = aux.get("record") if isinstance(aux, dict) else None
-    record_file = record.get("file") if isinstance(record, dict) else None
-    stages = cfg.get("stages")
-    slot = stages.get(str(stage)) if isinstance(stages, dict) else None
-    if not isinstance(slot, dict):
-        errors.append("ERROR：录制阶段 %s 槽位缺失或非法" % stage)
-        return
-    if slot.get("status") != "implemented":
-        errors.append("ERROR：录制阶段 %s 未实现或状态非法：%r" % (stage, slot.get("status")))
-        return
-    files = [(pack_dir, "auxiliary.record.file", record_file),
-             (pack_dir, "pack_path", slot.get("pack_path"))]
-    refs = slot.get("references", [])
-    if not isinstance(refs, list):
-        errors.append("ERROR：录制阶段 %s references 必须是数组" % stage)
-    else:
-        for ref in refs:
-            if isinstance(ref, str) and ref.startswith("../../protocols/"):
-                files.append((ROOT / "tw" / "protocols", "references", ref[len("../../protocols/"):]))
-            else:
-                files.append((pack_dir, "references", ref))
-    for directory, label, value in files:
-        if not file_exists_under(directory, value):
-            errors.append("ERROR %s：录制阶段 %s %s 不是有效文件：%r"
-                          % (pack_dir.name, stage, label, value))
-            continue
-        try:
-            body = (directory / value).read_text(encoding="utf-8")
-            if not body.strip():
-                errors.append("ERROR %s：录制阶段 %s %s 内容为空：%r"
-                              % (pack_dir.name, stage, label, value))
-        except (OSError, UnicodeError) as exc:
-            errors.append("ERROR %s：录制阶段 %s %s 无法读取：%r（%s）"
-                          % (pack_dir.name, stage, label, value, exc))
+    if wf.get("workflow_id") != WORKFLOW_ID:
+        print(f"  ✗ workflow_id 应为 {WORKFLOW_ID!r}，实际 {wf.get('workflow_id')!r}")
+        ok = False
 
-
-def check_workflow_definition(errors, warnings):
-    cfg = load_yaml_dict(HERE / "workflow.yaml", errors, "workflow")
-    if cfg is None:
-        return
-    if cfg.get("workflow_id") != "record-driven":
-        errors.append("ERROR：workflow_id 必须为 record-driven")
-    for f in ("version", "display_name", "applies_to_packs", "state", "stages", "artifacts", "rollback", "failed_allowed", "pause_points"):
-        if f not in cfg:
-            errors.append("ERROR：workflow.yaml 缺字段 %s" % f)
-    state_cfg = cfg.get("state")
-    if not isinstance(state_cfg, dict) or state_cfg.get("max_stage") != COMPLETE:
-        errors.append("ERROR：state.max_stage 必须为 %s" % COMPLETE)
-
-    pack_ids = cfg.get("applies_to_packs")
-    if not isinstance(pack_ids, list) or not all(
-            isinstance(value, str) and re.fullmatch(r"[a-z][a-z0-9-]*", value)
-            for value in pack_ids):
-        errors.append("ERROR：applies_to_packs 必须是域包 ID 数组")
-        pack_ids = []
-    applies = set(pack_ids)
-    declared = set()
-    protocol_prefix = "../../protocols/"
-    stages = cfg.get("stages")
+    stages = wf.get("stages") or {}
     if not isinstance(stages, dict):
-        errors.append("ERROR：stages 不是 mapping")
-        stages = {}
-    for i, stage_key in enumerate(STAGE_KEYS, start=1):
-        if str(i) not in stages:
-            errors.append("ERROR：缺阶段槽位 %s" % i)
+        print(f"  ✗ W1: stages 不是映射: {type(stages).__name__}")
+        return False
+    # W1: 5 个槽位齐全且 status 合法
+    for num in range(1, 6):
+        entry = stages.get(str(num))
+        if not entry:
+            print(f"  ✗ W1: 缺阶段槽位 {num}")
+            ok = False
             continue
-        slot = stages[str(i)]
-        if not isinstance(slot, dict):
-            errors.append("ERROR：槽位 %s 不是 mapping" % i)
+        if not isinstance(entry, dict):
+            print(f"  ✗ W1: 阶段 {num} 槽位不是映射: {type(entry).__name__}")
+            ok = False
             continue
-        if slot.get("key") != stage_key:
-            errors.append("ERROR：槽位 %s key=%r 应为 %s" % (i, slot.get("key"), stage_key))
-        if not isinstance(slot.get("command"), str):
-            errors.append("ERROR：槽位 %s 缺 command" % i)
-        pack_path = slot.get("pack_path")
-        if not isinstance(pack_path, str) or not pack_path.endswith(".md"):
-            errors.append("ERROR：槽位 %s pack_path 非法" % i)
+        if entry.get("status") not in ("implemented", "stub"):
+            print(f"  ✗ W1: 阶段 {num} status 非法: {entry.get('status')!r}")
+            ok = False
+        for field in ("key", "name", "command", "pack_path"):
+            if not entry.get(field):
+                print(f"  ✗ W1: 阶段 {num} 缺字段 {field}")
+                ok = False
+    # W2: 产出物与槽位键对应
+    artifacts = wf.get("artifacts") or {}
+    for num in range(1, 6):
+        if str(num) not in artifacts:
+            print(f"  ✗ W2: artifacts 缺阶段 {num}")
+            ok = False
+    # W3: pack_path 引用的文件在声明域包内存在
+    packs = wf.get("applies_to_packs") or []
+    if not packs:
+        print("  ✗ W3: 未声明 applies_to_packs")
+        ok = False
+    for pack in packs:
+        pack_dir = PLUGIN_ROOT / "tw" / "packs" / pack
+        if not pack_dir.is_dir():
+            print(f"  ✗ W3: 域包不存在: {pack_dir}")
+            ok = False
+            continue
+        for num in _sorted_stage_nums(stages):
+            entry = stages[num] or {}
+            if not isinstance(entry, dict):
+                continue  # W1 已报错
+            for rel in [entry.get("pack_path")] + list(entry.get("references") or []):
+                if rel and not (pack_dir / rel).exists():
+                    print(f"  ✗ W3: 阶段 {num} 引用文件不存在: {pack}/{rel}")
+                    ok = False
+    # W3R（能力对账，WARNING）：applies_to_packs ↔ 域包 auxiliary.record 双向对账。
+    # 正向：适用域包必须声明 record 能力（阶段 1 后处理委托域包录制实现文档）；
+    # 反向：声明了 record 的域包应接入 applies_to_packs（否则能力闲置）。
+    # 双向仅告警不报错：允许"先实现录制工具、后接入工作流"的中间态（如 ios 规划中）。
+    for pack in packs:
+        aux = _pack_auxiliary(pack)
+        if aux is not None and "record" not in aux:
+            print(f"  ⚠ W3R: {pack} 在 applies_to_packs 中，但其 pack.yaml auxiliary 未声明 record 能力")
+            warned = True
+    packs_root = PLUGIN_ROOT / "tw" / "packs"
+    if packs_root.is_dir():
+        for d in sorted(packs_root.iterdir()):
+            if d.is_dir() and d.name not in packs:
+                aux = _pack_auxiliary(d.name)
+                if aux and "record" in aux:
+                    print(f"  ⚠ W3R: {d.name} 声明了 auxiliary.record，但不在 applies_to_packs 中（录制能力闲置）")
+                    warned = True
+    # W4: 回拨目标合法
+    for src, dst in (wf.get("rollback") or {}).items():
+        if not (1 <= int(dst) < int(src) <= 5):
+            print(f"  ✗ W4: 回拨规则非法: {src} -> {dst}")
+            ok = False
+    # W5: failed_allowed 的键存在于槽位
+    keys = {(stages.get(str(n)) or {}).get("key") for n in range(1, 6)}
+    for k in (wf.get("failed_allowed") or []):
+        if k not in keys:
+            print(f"  ✗ W5: failed_allowed 中的 {k} 不是有效阶段键")
+            ok = False
+    # W6: pause_points 合法
+    for p in (wf.get("pause_points") or []):
+        if not 1 <= int(p) <= 5:
+            print(f"  ✗ W6: pause_points 中 {p} 越界")
+            ok = False
+    # W7: 协议与模板文件存在
+    for rel in ("protocols/state-protocol.md", "protocols/gate-protocol.md",
+                "templates/record_state.json", "templates/dashboard.md"):
+        if not (WORKFLOW_DIR / rel).exists():
+            print(f"  ✗ W7: 缺文件 {rel}")
+            ok = False
+    # W8（反向声明校验）：applies_to_packs 域包的录制子树下存在的 *.md
+    # 必须在 workflow.yaml 中声明（pack_path/references）。WARNING 级，--strict 升级为失败。
+    # 注：references 允许是包根相对路径（复用 8 阶段域包 references，见 stage 3），
+    # 声明集合按归一化字符串精确比对，子树外路径不会误匹配子树内文件。
+    declared_rel = set()
+    for num in _sorted_stage_nums(stages):
+        entry = stages[num] or {}
+        if not isinstance(entry, dict):
+            continue  # W1 已报错
+        for rel in [entry.get("pack_path")] + list(entry.get("references") or []):
+            if rel:
+                # PurePosixPath 消 ./ 前缀，与 W3 存在性语义（pathlib 吸收 ./）一致，
+                # 避免「W3 通过但 W8 误报未声明」的声明漂移（扫描侧 as_posix() 恒不含 ./）
+                declared_rel.add(str(PurePosixPath(str(rel).replace("\\", "/"))))
+    for pack in packs:
+        pack_dir = PLUGIN_ROOT / "tw" / "packs" / pack
+        subtree = pack_dir / "workflows" / WORKFLOW_ID
+        if not subtree.is_dir():
+            continue  # 子树缺失已由 W3（pack_path 文件不存在）报错，此处不重复告警
+        for f in sorted(subtree.rglob("*.md")):
+            rel = f.relative_to(pack_dir).as_posix()
+            if rel not in declared_rel:
+                print(f"  ⚠ W8: 文件存在但 workflow.yaml 未声明: {pack}/{rel}"
+                      "（在 stages.*.pack_path/references 中声明，或删除该文件）")
+                warned = True
+    hard_fail = not ok  # W1-W7 硬错误
+    if strict and warned:
+        ok = False
+
+    if not ok:
+        if hard_fail:
+            print("结果：FAIL")
         else:
-            declared.add(pack_path)
-            for pack_id in sorted(applies):
-                if not file_exists_under(PACKS / pack_id, pack_path):
-                    errors.append("ERROR：域包 %s 槽位 %s pack_path 不是域包内文件：%s"
-                                  % (pack_id, i, pack_path))
-        refs = slot.get("references", [])
-        if not isinstance(refs, list):
-            errors.append("ERROR：槽位 %s references 不是数组" % i)
-            continue
-        for ref in refs:
-            if not isinstance(ref, str) or not ref:
-                errors.append("ERROR：槽位 %s references 含非法路径：%r" % (i, ref))
-            elif ref.startswith(protocol_prefix):
-                if not file_exists_under(ROOT / "tw" / "protocols", ref[len(protocol_prefix):]):
-                    errors.append("ERROR：槽位 %s references 不是有效共用协议：%s" % (i, ref))
-            else:
-                declared.add(ref)
-                for pack_id in sorted(applies):
-                    if not file_exists_under(PACKS / pack_id, ref):
-                        errors.append("ERROR：域包 %s 槽位 %s references 不是域包内文件：%s"
-                                      % (pack_id, i, ref))
-
-    arts = cfg.get("artifacts")
-    if not isinstance(arts, dict):
-        errors.append("ERROR：artifacts 不是 mapping")
-    else:
-        for i, key in enumerate(STAGE_KEYS, start=1):
-            expected = STAGE_ARTIFACTS[key]
-            actual = arts.get(str(i))
-            if (not isinstance(actual, list) or not all(isinstance(x, str) for x in actual)
-                    or not set(expected).issubset(actual)
-                    or any(not name or Path(name).is_absolute() or ".." in Path(name).parts
-                           for name in actual)
-                    or len(actual) != len(set(actual))):
-                errors.append("ERROR：artifacts.%s 必须包含 %s 且路径合法、无重复" % (i, expected))
-    if cfg.get("failed_allowed") != ["4_run", "5_review"]:
-        errors.append("ERROR：failed_allowed 必须为 [4_run, 5_review]")
-    if cfg.get("rollback") != {"4": 3, "5": 3}:
-        errors.append("ERROR：rollback 必须为 {'4':3,'5':3}")
-
-    has_record = set()
-    for pack_dir in sorted(PACKS.iterdir()):
-        if not pack_dir.is_dir() or not (pack_dir / "pack.yaml").exists():
-            continue
-        pcfg = load_yaml_dict(pack_dir / "pack.yaml", errors, "pack " + pack_dir.name)
-        if pcfg is None:
-            continue
-        aux = pcfg.get("auxiliary")
-        if isinstance(aux, dict) and "record" in aux:
-            has_record.add(pack_dir.name)
-    for pack_id in sorted(applies - has_record):
-        warnings.append("WARNING W3R：applies_to_packs 含 %s 但域包无 auxiliary.record" % pack_id)
-    for pack_id in sorted(has_record - applies):
-        warnings.append("WARNING W3R：域包 %s 有 auxiliary.record 但不在 applies_to_packs" % pack_id)
-
-    for pack_id in sorted(applies):
-        rdir = PACKS / pack_id / "workflows" / "record-driven"
-        if not rdir.exists():
-            continue
-        for md in sorted(rdir.rglob("*.md")):
-            rel = md.relative_to(PACKS / pack_id).as_posix()
-            if rel not in declared:
-                warnings.append("WARNING W8：域包 %s 录制文件未声明：%s" % (pack_id, rel))
-
-
-def check_state_file(path, errors, warnings):
-    feature = path.parent.name
-    try:
-        st = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        errors.append("ERROR %s：record_state.json 无法解析（%s）" % (feature, exc))
-        return
-    if not isinstance(st, dict):
-        errors.append("ERROR %s：record_state.json 顶层不是对象" % feature)
-        return
-    if "created" not in st:
-        errors.append("ERROR %s：record_state.json 缺字段 created" % feature)
-    if st.get("workflow") != "record-driven":
-        errors.append("ERROR %s：workflow 必须为 record-driven" % feature)
-    if st.get("feature") != feature:
-        errors.append("ERROR %s：feature 与目录名不一致" % feature)
-    mode = st.get("mode")
-    if not isinstance(mode, str) or mode not in {"manual", "semi-auto", "full-auto"}:
-        errors.append("ERROR %s：mode 非法 %r" % (feature, mode))
-    stages = st.get("stages")
-    if not isinstance(stages, dict):
-        errors.append("ERROR %s：stages 不是对象" % feature)
-        return None
-    statuses = {}
-    for key in STAGE_KEYS:
-        if key not in stages:
-            errors.append("ERROR %s：stages 缺键 %s" % (feature, key))
-            continue
-        e = stages[key]
-        if not isinstance(e, dict):
-            errors.append("ERROR %s：%s 不是对象" % (feature, key))
-            continue
-        status = e.get("status")
-        if not isinstance(status, str) or status not in STATUSES:
-            errors.append("ERROR %s：%s status 非法 %r" % (feature, key, status))
-            continue
-        statuses[key] = status
-        if status == "failed" and key not in FAILED_ALLOWED:
-            errors.append("ERROR %s：failed 只允许出现在 %s" % (feature, FAILED_ALLOWED))
-        hi = e.get("human_intervention")
-        if isinstance(hi, str):
-            errors.append("ERROR %s：%s human_intervention 是字符串" % (feature, key))
-        elif hi is not None and not isinstance(hi, bool):
-            errors.append("ERROR %s：%s human_intervention 必须为布尔或 null" % (feature, key))
-        if status in {"done", "skipped"} and hi is None:
-            errors.append("ERROR %s：%s 为 %s 但 human_intervention 为 null" % (feature, key, status))
-        if hi is True and not e.get("intervention_note"):
-            errors.append("ERROR %s：%s human_intervention=true 但缺 intervention_note" % (feature, key))
-        if "review_needed" in e and not isinstance(e["review_needed"], bool):
-            errors.append("ERROR %s：%s review_needed 必须是布尔" % (feature, key))
-        if status == "done":
-            for art in STAGE_ARTIFACTS[key]:
-                if not (path.parent / art).is_file():
-                    errors.append("ERROR %s：done 阶段 %s 缺产出 %s" % (feature, key, art))
-    cur = st.get("current_stage")
-    if not isinstance(cur, int) or isinstance(cur, bool) or not (1 <= cur <= COMPLETE):
-        errors.append("ERROR %s：current_stage 非法 %r" % (feature, cur))
-    elif len(statuses) == len(STAGE_KEYS):
-        expected = next((i for i, key in enumerate(STAGE_KEYS, start=1)
-                         if statuses[key] not in {"done", "skipped"}), COMPLETE)
-        if cur != expected:
-            errors.append("ERROR %s：current_stage=%s 与状态不自洽（应为 %s）" % (feature, cur, expected))
-
-    by = st.get("bypasses")
-    if not isinstance(by, list):
-        errors.append("ERROR %s：bypasses 不是数组" % feature)
-        by = []
-    by_stages = set()
-    for item in by:
-        if not isinstance(item, dict):
-            errors.append("ERROR %s：bypass 元素不是对象" % feature)
-            continue
-        s, reason, ts = item.get("stage"), item.get("reason"), item.get("timestamp")
-        if type(s) is not int or not (1 <= s < COMPLETE):
-            errors.append("ERROR %s：bypass.stage 非法 %r" % (feature, s))
-        else:
-            by_stages.add(s)
-        if not isinstance(reason, str) or len(reason) < 5:
-            errors.append("ERROR %s：bypass.reason 少于 5 字符" % feature)
-        if not isinstance(ts, str) or not ts:
-            errors.append("ERROR %s：bypass.timestamp 缺失" % feature)
-    rw = stages.get("3_case", {}).get("rework_round") if isinstance(stages.get("3_case"), dict) else None
-    review = stages.get("5_review")
-    if isinstance(review, dict) and "_tw_rework_pending" in review:
-        if review["_tw_rework_pending"] is not True or review.get("status") != "done":
-            errors.append("ERROR %s：重新审核标记与审核状态不一致" % feature)
-    if rw is not None:
-        if not isinstance(rw, int) or isinstance(rw, bool):
-            errors.append("ERROR %s：rework_round 必须是整数" % feature)
-        elif rw > 2:
-            warnings.append("WARNING %s：rework_round=%s > 2，应停止推进" % (feature, rw))
-    if len(statuses) != len(STAGE_KEYS):
-        return None
-    skipped = {i for i, key in enumerate(STAGE_KEYS, start=1) if statuses[key] == "skipped"}
-    for s in sorted(skipped - by_stages):
-        errors.append("ERROR %s：阶段 %s skipped 但无 bypasses 记录" % (feature, s))
-    for s in sorted(by_stages - skipped):
-        errors.append("ERROR %s：bypasses 记了阶段 %s 但非 skipped" % (feature, s))
-    return statuses
-
-
-def dashboard_state(statuses):
-    if all(v in {"done", "skipped"} for v in statuses.values()):
-        return "done"
-    if all(v == "pending" for v in statuses.values()):
-        return "pending"
-    return "active"
-
-
-def check_workflows_dir(wf_dir, errors, warnings):
-    if not wf_dir.exists() or not wf_dir.is_dir():
-        errors.append("ERROR：录制工作流目录不存在：%s" % wf_dir)
-        return
-    features = {}
-    for child in sorted(wf_dir.iterdir()):
-        if not child.is_dir() or child.name.startswith(".") or child.name == "_template":
-            continue
-        if not (child / "record_state.json").exists():
-            continue
-        features[child.name] = check_state_file(child / "record_state.json", errors, warnings)
-    current = wf_dir / ".current"
-    if not current.exists():
-        errors.append("ERROR：.current 不存在：%s" % current)
-    else:
-        try:
-            target = current.read_text(encoding="utf-8").strip()
-        except (OSError, UnicodeError) as exc:
-            errors.append("ERROR：.current 无法读取（%s）" % exc)
-        else:
-            if target not in features:
-                errors.append("ERROR：.current 指向 %r，不是有效 feature" % target)
-    dash = wf_dir / "dashboard.md"
-    if not dash.exists():
-        errors.append("ERROR：dashboard.md 不存在：%s" % dash)
-        return
-    try:
-        text = dash.read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as exc:
-        errors.append("ERROR：dashboard.md 无法读取（%s）" % exc)
-        return
-    m = DASH_RE.search(text)
-    if not m:
-        errors.append("ERROR：dashboard 头部格式不符")
-        return
-    done_n, total_n, active_n, pending_n = (int(x) for x in m.groups())
-    if total_n != len(features):
-        warnings.append("WARNING：dashboard 总数 %s ≠ 实际 %s" % (total_n, len(features)))
-    if all(statuses is not None for statuses in features.values()):
-        counts = {"done": 0, "active": 0, "pending": 0}
-        for statuses in features.values():
-            counts[dashboard_state(statuses)] += 1
-        for bucket, label, actual in (("done", "完成", done_n), ("active", "进行中", active_n),
-                                      ("pending", "未启动", pending_n)):
-            if actual != counts[bucket]:
-                warnings.append("WARNING：dashboard %s数 %s ≠ 实际 %s"
-                                % (label, actual, counts[bucket]))
-    for name in features:
-        if name not in text:
-            warnings.append("WARNING：dashboard 未登记 feature %s" % name)
+            print("结果：FAIL --strict（存在 W3R/W8 WARNING）")
+        return False
+    print("结果：PASS" + ("（含 WARNING，不阻断）" if warned else ""))
+    return True
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
-    group = ap.add_mutually_exclusive_group()
-    group.add_argument("--check-workflow", action="store_true")
-    group.add_argument("--check-stage", metavar="DIR", help="检查域包录制阶段能否执行")
-    ap.add_argument("--workflows-dir")
-    ap.add_argument("--stage", type=int, help="配合 --check-stage 指定阶段")
-    ap.add_argument("--strict", action="store_true")
-    args = ap.parse_args()
-    if args.check_stage is not None and (args.stage is None or not 1 <= args.stage < COMPLETE):
-        ap.error("--check-stage 需要 --stage 1..5")
-    if args.stage is not None and args.check_stage is None:
-        ap.error("--stage 仅供 --check-stage 使用")
-    errors, warnings = [], []
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
 
-    if args.check_stage is not None:
-        check_stage(Path(args.check_stage).expanduser().resolve(), args.stage, errors)
-    elif args.check_workflow:
-        check_workflow_definition(errors, warnings)
-    else:
-        if args.workflows_dir:
-            wf = Path(args.workflows_dir).expanduser().resolve()
-        else:
-            wf = Path.cwd() / ".claude" / "record-workflows"
-        check_workflows_dir(wf, errors, warnings)
+    parser = argparse.ArgumentParser(description="录制驱动工作流状态机校验")
+    parser.add_argument("--workflows-dir", help=".claude/record-workflows 目录")
+    parser.add_argument("--feature", help="要求指定任务在扫描结果中")
+    parser.add_argument("--profile", type=Path, help="宿主根配置，按每个任务选择录制域包")
+    parser.add_argument("--check-workflow", action="store_true",
+                        help="只校验工作流自身定义（默认行为）")
+    parser.add_argument("--strict", action="store_true", help="WARNING 也视为失败")
+    args = parser.parse_args()
 
-    for w in warnings:
-        print(w)
-    for e in errors:
-        print(e)
-    failed = bool(errors) or (args.strict and bool(warnings))
-    print("%s：%d ERROR / %d WARNING" % ("FAIL" if failed else "PASS", len(errors), len(warnings)))
-    return 1 if failed else 0
+    if (args.feature or args.profile) and (args.check_workflow or not args.workflows_dir):
+        parser.error("--feature 或 --profile 须与 --workflows-dir 一起用于宿主校验")
+    if args.check_workflow or not args.workflows_dir:
+        return 0 if check_workflow_def(strict=args.strict) else 1
+
+    try:
+        stage_keys, artifacts, max_stage, failed_allowed = load_workflow_def()
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        print(f"[ERROR] 录制定义无效: {exc}")
+        return 1
+
+    workflows_dir = Path(args.workflows_dir).resolve()
+    print(f"[INFO] 宿主录制目录: {workflows_dir}")
+    if not workflows_dir.is_dir():
+        print(f"[ERROR] 目录不存在: {workflows_dir}")
+        return 1
+
+    states = {}
+    skipped_dirs = []
+    for feat_dir in sorted(workflows_dir.iterdir()):
+        if not feat_dir.is_dir() or feat_dir.name.startswith("_"):
+            continue
+        if not (feat_dir / "record_state.json").exists():
+            skipped_dirs.append(feat_dir.name)
+            continue
+        state = validate_feature(feat_dir, stage_keys, artifacts, max_stage, failed_allowed)
+        if args.profile and state:
+            try:
+                context = resolve(PLUGIN_ROOT / "tw", args.profile.resolve(), policy, state)
+                print(f"[INFO] {feat_dir.name} -> {context.binding['pack']} ({context.sources['pack']})")
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                err(feat_dir.name, f"无法确定本任务配置: {exc}")
+        states[feat_dir.name] = state
+
+    if args.feature and args.feature not in states:
+        err(args.feature, "指定任务未命中")
+    if states or skipped_dirs or (workflows_dir / ".current").exists():
+        check_current(states, workflows_dir)
+        check_dashboard(states, workflows_dir, stage_keys, max_stage)
+
+    if skipped_dirs:
+        print(f"[INFO] 无 record_state.json 的目录（未校验）: {', '.join(skipped_dirs)}")
+    print(f"[INFO] 共校验 {len(states)} 个录制工作流功能\n")
+
+    if warnings:
+        print(f"===== WARNING ({len(warnings)}) =====")
+        for w in warnings:
+            print(f"  ⚠ {w}")
+        print()
+    if errors:
+        print(f"===== ERROR ({len(errors)}) =====")
+        for e in errors:
+            print(f"  ✗ {e}")
+        print()
+
+    if errors:
+        print(f"结果：FAIL（{len(errors)} error / {len(warnings)} warning）")
+        return 1
+    if args.strict and warnings:
+        print(f"结果：FAIL --strict（{len(warnings)} warning）")
+        return 1
+    print(f"结果：PASS（{len(warnings)} warning）")
+    return 0
 
 
 if __name__ == "__main__":

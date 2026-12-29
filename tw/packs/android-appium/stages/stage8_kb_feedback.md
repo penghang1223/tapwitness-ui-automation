@@ -1,35 +1,31 @@
-# 阶段 8：知识反哺（android-appium 域）
-
-## 目标
-本阶段在 android-appium 域产出「知识反哺」所需的事实与文件，为下一阶段提供可核验输入。
-
-## 前置输入
-- 从磁盘重读上游产出（禁止依赖对话记忆）；缺文件即停并说明来源。
-- profile 字段 `paths` / `run` / `data_layer` 的相关项。
+# 阶段 8：知识反哺（Android Appium 域）
 
 ## 步骤
-### 8-0. 前置检查
-确认输入齐全、profile 已解析、域包能力键可用。
+1. 汇总：阶段 1 新补知识 + 业务层条目 + 已澄清待确认项
+2. 按 profile.kb.writeback 执行（auto/manual/off），遵循 KB 自身 Ingest 流程
+3. 核对：apk 版本台账/设备池清单等资产是否更新
+4. **greenfield 回填**（profile 标了 `greenfield: true` 时强制，见 gate-protocol Step 4 末）：
+   把 `stage4_plan.md` 里按 §0 默认基线写的约定回填 profile「项目约定」并注依据文件；
+   违反硬规则的存量记「项目现状偏差」（新代码不沿用）；摘掉 `greenfield` 标记，跑
+   `validate_workflow.py --profile <profile>` 确认 `[greenfield]` warning 消失
 
-### 8-a. 依协议执行
-- KB 写回按 `kb.path` 与 `kb.writeback`（auto|manual|off），`kb` / `external_sync` 只从仓库级 profile 读。
-- 坑点三层路由 + 已吸收注册表见 `tw/protocols/gate-protocol.md §4` Step 4；无新增也要显式写「本阶段无新增坑点」。
-- 反馈队列格式见 `tw/protocols/feedback_absorbed.json` 与 `.github/ISSUE_TEMPLATE/tw-feedback.yml`；域层坑点由 `/tw:feedback` 经 `tw/tools/submit_feedback.py` 预览并经用户确认后提交为 Issue。
+## 产出要求（stage8_kb_feedback.md）
+反哺清单 + KB 更新记录 + 三层回写总核对；greenfield 项目另附约定回填表
+（5 维 / 依据文件 / 与 §0 是否一致）。完成后 current_stage=9。
 
-### 8-b. 证据落盘
-页面证据写入 `<feature>/page_cache/<slug>/` 并更新 manifest；定位符必须标来源。
+## 收尾：域层反馈提交提示（强制）
 
-## 产出要求
-产出：`stage8_kb_feedback.md`。文件末尾固定两节：`## Skill 回写记录`、`## 人工介入记录`。
+阶段 8 完成后（Exit Gate 五步执行完毕），**必须**检查并提示：
 
-## 审查门判据
-无强制审查门，按 Exit Gate 收尾。
+```
+1. 读 .claude/tw_feedback.md，统计"状态=待提交"行数
+2. 若行数 > 0：
+   询问用户："发现 N 条域层待提交反馈（.claude/tw_feedback.md），
+   是否立即运行 /tw:feedback 整理提交？(y/稍后)"
+   - 用户选 y：调用 /tw:feedback 进入提交流程
+   - 用户选"稍后"：提示"可用 /tw:workflow-status 查看队列状态"，不阻塞
+3. 若行数 == 0 或文件不存在：
+   不打印提示（避免噪音）
+```
 
-## Exit Gate 输入
-- 产出物：stage8_kb_feedback.md
-- 审查门结论建议：证据齐全则建议通过；有 UNKNOWN/CONFLICT 则列缺口。
-- 坑点候选：无新增则显式写「本阶段无新增坑点」。
-
-## 反模式
-❌ 凭想象写定位符 / 放宽断言迁就实现 / 跳过 Exit Gate。
-✅ 有证据才产出 / 每步可核验 / 五步收尾缺一不可。
+这条提示是协议强制的，目的是在自然流程节点引导用户提交反馈。

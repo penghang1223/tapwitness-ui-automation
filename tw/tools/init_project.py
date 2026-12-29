@@ -35,36 +35,46 @@ python -m unittest discover -s tests -v
 
 未设置地址时冒烟用例会跳过，不代表被测系统已验证。不要把真实账号或密钥写入仓库。
 如使用本机兼容浏览器，可设置 `TW_BROWSER_EXECUTABLE` 指向浏览器可执行文件；默认使用 Playwright 安装的 Chromium。
-在 Claude Code 中运行 `/tw:project-scan` 接入 TapWitness，再按需执行 `/tw:env-setup` 和 `/tw:new-feature <功能名>`。
-其他编码 agent 读取 `AGENTS.md`，把 `/tw:<name>` 解析为读取 `skills/<name>/SKILL.md` 并执行。
+在 Claude Code 中运行 `/tw:project-scan` 接入 TW，再按需执行 `/tw:env-setup` 和 `/tw:new-feature <功能名>`。
 ''',
-    "requirements.txt": "playwright\n",
-    ".gitignore": ".venv/\n__pycache__/\n*.pyc\npage_cache/\nscreenshots/\nstorage_state.json\n.current\n",
+    "requirements.txt": "playwright\npytest\n",
+    ".tw-scaffold": "playwright-python/v1\n",
+    ".gitignore": ".venv/\n__pycache__/\n.pytest_cache/\n*.pyc\npage_cache/\nscreenshots/\nstorage_state.json\n.current\n",
     "CLAUDE.md": "# 项目说明\n\n本项目是 UI 自动化测试工程；请先阅读 README 并使用环境变量配置被测地址。\n",
-    "AGENTS.md": "# 项目说明\n\n本项目是 UI 自动化测试工程；请先阅读 README 并使用环境变量配置被测地址。\n\nTW 工作流入口由 `/tw:project-scan` 写入本文件的标记区间。\n",
     "pages/__init__.py": '"""页面对象包；按被测项目实际页面逐步增加。"""\n',
-    "tests/test_smoke.py": '''"""验证配置的页面可加载；未配置地址时明确跳过。"""
+    "pages/home_page.py": '''"""页面加载与浏览器生命周期。"""
 import os
-import unittest
-
-from playwright.sync_api import expect, sync_playwright
 
 
-@unittest.skipUnless(os.environ.get("TW_BASE_URL"), "未设置 TW_BASE_URL")
-class SmokeTest(unittest.TestCase):
-    def test_homepage_loads(self):
+class HomePage:
+    def load(self, address):
+        from playwright.sync_api import sync_playwright
+
         with sync_playwright() as playwright:
             executable = os.environ.get("TW_BROWSER_EXECUTABLE")
             options = {"executable_path": executable} if executable else {}
             browser = playwright.chromium.launch(**options)
             try:
                 page = browser.new_page()
-                response = page.goto(os.environ["TW_BASE_URL"], wait_until="domcontentloaded")
-                self.assertIsNotNone(response, "未收到页面主文档响应")
-                self.assertLess(response.status, 400, "页面主文档请求失败")
-                expect(page.locator("body")).to_be_visible()
+                response = page.goto(address, wait_until="domcontentloaded")
+                page.locator("body").wait_for(state="visible")
+                return response.status if response is not None else None
             finally:
                 browser.close()
+''',
+    "tests/test_smoke.py": '''"""验证首页加载，未配置地址时明确跳过。"""
+import os
+import unittest
+
+from pages.home_page import HomePage
+
+
+@unittest.skipUnless(os.environ.get("TW_BASE_URL"), "未设置 TW_BASE_URL")
+class SmokeTest(unittest.TestCase):
+    def test_homepage_loads(self):
+        status = HomePage().load(os.environ["TW_BASE_URL"])
+        self.assertIsNotNone(status, "未收到页面主文档响应")
+        self.assertLess(status, 400, "页面主文档请求失败")
 ''',
 }
 

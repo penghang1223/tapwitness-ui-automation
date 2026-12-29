@@ -96,7 +96,7 @@ def _fb_fixture(root):
     (claude / "tw_feedback.md").write_text(
         "| 日期 | 阶段 | 现象 | 根因 | 对策 | 适用平台 | 来源 feature | 状态 |\n"
         "|---|---|---|---|---|---|---|---|\n"
-        "| 2026-11-20 | 4 用例开发 | 登录页 /Users/narain/secret/proj 点击超时，联系 a@b.com | "
+        "| 2026-11-20 | 4 用例开发 | 登录页 /Users/demo/secret/proj 点击超时，联系 a@b.com | "
         "元素遮挡 | 等可见再点，凭据 gho_abcdefghijklmnopqrstuvwxyz1234 password=short123 内网 192.168.1.100 | web | login | 待提交 |\n",
         encoding="utf-8")
     return claude
@@ -113,7 +113,7 @@ def c_fb_dry_run_sanitizes():
         for token in ("[DRY RUN]", "[PATH]", "[EMAIL]", "[REDACTED]", "[IP]", "issues/new?"):
             if token not in out:
                 bad.append("输出缺 %s" % token)
-        for secret in ("/Users/narain/secret/proj", "a@b.com",
+        for secret in ("/Users/demo/secret/proj", "a@b.com",
                        "gho_abcdefghijklmnopqrstuvwxyz1234", "short123", "192.168.1.100"):
             if secret in out:
                 bad.append("敏感信息泄漏 %s" % secret)

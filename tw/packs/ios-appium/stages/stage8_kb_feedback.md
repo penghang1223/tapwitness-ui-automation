@@ -1,35 +1,46 @@
-# 阶段 8：知识反哺（ios-appium 域）
+# 阶段 8：知识反哺（iOS Appium 域）
 
 ## 目标
-本阶段在 ios-appium 域产出「知识反哺」所需的事实与文件，为下一阶段提供可核验输入。
-
-## 前置输入
-- 从磁盘重读上游产出（禁止依赖对话记忆）；缺文件即停并说明来源。
-- profile 字段 `paths` / `run` / `data_layer` 的相关项。
+闭环：本 feature 产生的**业务知识**写回 KB；工程知识已在各 Exit Gate 落到
+profile/pitfalls。
 
 ## 步骤
-### 8-0. 前置检查
-确认输入齐全、profile 已解析、域包能力键可用。
+1. 汇总待反哺：阶段 1 标注"KB 无覆盖、本项目新补"的知识；三层路由判为业务层的条目；
+   待确认项中已澄清部分
+2. 按 profile.kb.writeback 执行：
+   - auto：按 KB 自身 Ingest 工作流写入（更新 wiki 页/追加 log/更新索引）
+   - manual：整理清单进产出，标"待人工确认后入 KB"
+   - off / path=none：记录后正常收尾
+3. 核对：域级坑点在 pitfalls、项目级在 profile，无遗漏
+4. **greenfield 回填**（profile 标了 `greenfield: true` 时强制，见 gate-protocol Step 4 末）：
+   把 `stage4_plan.md` 里按 §0 默认基线写的约定（定位符 / 用例结构 / 命名 / fixture / 断言）
+   回填 profile「项目约定」并注依据文件；违反硬规则的存量记「项目现状偏差」（新代码不沿用）；
+   摘掉 `greenfield` 标记，跑 `validate_workflow.py --profile <profile>` 确认
+   `[greenfield]` warning 消失（**处置方式是回填，不是删标记**）
 
-### 8-a. 依协议执行
-- KB 写回按 `kb.path` 与 `kb.writeback`（auto|manual|off），`kb` / `external_sync` 只从仓库级 profile 读。
-- 坑点三层路由 + 已吸收注册表见 `tw/protocols/gate-protocol.md §4` Step 4；无新增也要显式写「本阶段无新增坑点」。
-- 反馈队列格式见 `tw/protocols/feedback_absorbed.json` 与 `.github/ISSUE_TEMPLATE/tw-feedback.yml`；域层坑点由 `/tw:feedback` 经 `tw/tools/submit_feedback.py` 预览并经用户确认后提交为 Issue。
-
-### 8-b. 证据落盘
-页面证据写入 `<feature>/page_cache/<slug>/` 并更新 manifest；定位符必须标来源。
-
-## 产出要求
-产出：`stage8_kb_feedback.md`。文件末尾固定两节：`## Skill 回写记录`、`## 人工介入记录`。
-
-## 审查门判据
-无强制审查门，按 Exit Gate 收尾。
+## 产出要求（stage8_kb_feedback.md）
+反哺清单（条目×类型×目标×状态）+ KB 更新记录 + 三层回写总核对；
+greenfield 项目另附约定回填表（5 维 / 依据文件 / 与 §0 是否一致）。
 
 ## Exit Gate 输入
 - 产出物：stage8_kb_feedback.md
-- 审查门结论建议：证据齐全则建议通过；有 UNKNOWN/CONFLICT 则列缺口。
-- 坑点候选：无新增则显式写「本阶段无新增坑点」。
+- **greenfield 项目额外判据**：约定已回填 + 现状偏差已记 + `greenfield` 标记已摘除 +
+  `validate --profile` 无 `[greenfield]` warning（缺任一 → 审查门不通过）
+- 完成后 current_stage=9，工作流结束
 
-## 反模式
-❌ 凭想象写定位符 / 放宽断言迁就实现 / 跳过 Exit Gate。
-✅ 有证据才产出 / 每步可核验 / 五步收尾缺一不可。
+## 收尾：域层反馈提交提示（强制）
+
+阶段 8 完成后（Exit Gate 五步执行完毕），**必须**检查并提示：
+
+```
+1. 读 .claude/tw_feedback.md，统计"状态=待提交"行数
+2. 若行数 > 0：
+   询问用户："发现 N 条域层待提交反馈（.claude/tw_feedback.md），
+   是否立即运行 /tw:feedback 整理提交？(y/稍后)"
+   - 用户选 y：调用 /tw:feedback 进入提交流程
+   - 用户选"稍后"：提示"可用 /tw:workflow-status 查看队列状态"，不阻塞
+3. 若行数 == 0 或文件不存在：
+   不打印提示（避免噪音）
+```
+
+这条提示是协议强制的，目的是在自然流程节点引导用户提交反馈。

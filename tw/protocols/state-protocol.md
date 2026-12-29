@@ -1,62 +1,141 @@
-# State Protocol — 8 阶段状态机唯一规范
+# State Protocol（状态机协议 v1.0）
 
-> 本文件是 8 阶段 `state.json` 的唯一真相源。域包与分发器只引用本文件，不复述条款。
+> TW 框架的状态机唯一规范。所有 /tw:* 命令与 validate 工具以此为准。
+> 本协议与技术栈无关、与项目无关——schema 冻结，存量数据零转换。
 
-## 1. 字段（schema §5.4）
-顶层必填：`feature` / `created` / `mode` / `current_stage` / `stages` / `bypasses`。
-可选顶层：`subsystem` / `platform` / `_schema_notes`。
-阶段键固定八个：`1_business` / `2_data` / `3_assertion` / `4_case` / `5_verify` / `6_e2e` / `7_report` / `8_kb_feedback`。
-阶段条目：`status` / `human_intervention` / `intervention_note`；进行中另有 `started_at`，完成另有 `completed_at`。
+## 1. 存储位置
 
-## 2. 枚举
-- `mode`: `manual | semi-auto | full-auto`
-- `status`: `pending | in_progress | done | skipped | failed`
-- `human_intervention`: 布尔三态 `true | false | null`，**禁止字符串**。
+```
+<project>/.claude/workflows/
+├── _template/state.json          ← 新 feature 的模板
+├── <feature_name>/state.json     ← 每个 feature 一份，随项目 git 跟踪
+├── .current                      ← 本地工作指针（单行 feature 名，git 忽略）
+└── dashboard.md                  ← 进度看板
+```
 
-## 3. 自洽规则
-`current_stage` ∈ 1..9，等于第一个 status ∉ {done, skipped} 的阶段号；全部终态为 9。
-阶段 5 失败时按 mode 处理，见 `gate-protocol.md §4.3`。前 3 个阶段均已完成或跳过时，manual / semi-auto 回拨至 4；存在更早的未完成阶段时仍以该阶段为准。full-auto 按首个未完成阶段计算，正常失败时停在 5。
-`failed` 只允许出现在 `5_verify`。
-`done` / `skipped` 的 `human_intervention` 不得为 null；`true` 时必须写 `intervention_note`。
-`review_needed` 为可选阶段级布尔字段，非 manual 模式下「审查门尚未被人工审查」时置 true（§4.3 三值模型）。
+- feature 命名：snake_case 英文小写（如 `low_visibility_report`）
+- 一次只激活一个 feature（`.current` 单指针）；切换 = 更新 `.current`，旧 feature 保留审计
 
-## 4. 审查门三值模型
-| 动作 | human_intervention | review_needed |
-|---|---|---|
-| [Enter] 批准 | false | false |
-| [edit]/[skip]/[accept] | true + note | false |
-| [exit] | 保持退出前的值 | true |
-| full-auto 未展示 | false | true |
+## 2. state.json schema
 
-退出前阶段尚未完成时，human_intervention 保持 null；semi-auto 在 Exit Gate 完成后的审查门退出时，已完成阶段保持 false。semi-auto 恢复时先处理已完成但未审查的门；full-auto 保留标记并继续，不因此暂停。
+```json
+{
+  "feature": "<feature_name，必须与目录名一致>",
+  "created": "<ISO-8601>",
+  "mode": "manual",
+  "current_stage": 1,
+  "stages": {
+    "1_business":    { "status": "in_progress", "started_at": "<ISO-8601>", "human_intervention": null, "intervention_note": null },
+    "2_data":        { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "3_assertion":   { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "4_case":        { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "5_verify":      { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "6_e2e":         { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "7_report":      { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "8_kb_feedback": { "status": "pending", "human_intervention": null, "intervention_note": null }
+  },
+  "bypasses": []
+}
+```
 
-## 5. bypasses
-`bypasses[]`: `{stage:int, reason:str(≥5), timestamp:ISO-8601}`，与 `skipped` 双向对账。
-只记阶段级跳过；审查门的 [skip] 不写这里。
+### 字段规则
 
-## 6. 状态写入者
-只有 Exit Gate 能推进状态；域包阶段指令禁止写 `state.json` / `.current` / `dashboard.md`。
-例外：`workflow-bypass` 按本协议改。
+| 字段 | 规则 |
+|---|---|
+| `current_stage` | 1-9 整数；9 = 全部完成 |
+| `mode` | 枚举：`manual`（默认）/ `semi-auto` / `full-auto`。决定工作流推进方式：`manual` 需用户手动调用 `/tw:workflow-next`；`semi-auto` 由 `/tw:auto` 或 `/tw:continue` 驱动，在阶段 1/3/4/5 出口暂停等待用户确认；`full-auto` 由 `/tw:auto-full` 或 `/tw:continue` 驱动，全程无暂停。mode 在 feature 创建时设定，运行期间不变 |
+| `status` | 枚举：`pending` / `in_progress` / `done` / `skipped` / `failed` |
+| `human_intervention` | **布尔三态**：`true`（用户介入）/ `false`（AI 独立）/ `null`（未执行）。禁止字符串 "true"/"false" |
+| `intervention_note` | `human_intervention=true` 时必填，说明用户介入的内容 |
+| `started_at` / `completed_at` | ISO-8601；`in_progress` 必须有 started_at |
+| `subsystem`（可选，顶层附加） | 多子系统仓库中本 feature 归属的子系统名；分发器据此读
+  `.claude/profiles/<subsystem>.md` 解析域包。单栈仓库不写；validate 不校验附加字段（向后兼容） |
+| `platform`（可选，顶层附加） | 混合子系统内本 feature 的端（web/app/…）；分发器据此取
+  `pack_by_platform[platform]` 的域包与对应端约定。单端子系统不写 |
+| `bypasses[]` | `{stage: int, reason: str(≥5字符), timestamp: ISO-8601}`，每个被跳过阶段一条 |
 
-## 7. dashboard 格式
-头部：`**X / N 完成** | **Y 进行中** | **Z 未启动**`。
-分桶：🟢 已完成（current_stage==9 或全终态）/ 🟡 进行中（按阶段倒序）/ 🔴 未启动（全 pending）。
-`_template` 不计入功能数、不登记。
+## 3. current_stage 自洽规则
 
-## 8. 已迁移的状态操作
+`current_stage` = 第一个 status ∉ {done, skipped} 的阶段号；全部完成则 9。
 
-阶段进入、模式切换、`auto` 的出口审查结果与 `workflow-bypass` 使用独立入口 `tw/tools/update_state.py`。先在实际功能目录上运行 `python3 "<插件根>/tw/tools/update_state.py" --feature-dir "<功能目录>" snapshot`，保留输出的 SHA-256；取得用户审查决定或跳过原因前先保存摘要。再使用同一路径执行：
+**特殊规则（唯一例外）**：`5_verify.status == failed` 时，`current_stage` 回拨到 **4**——用例修复后重跑 `/tw:verify`，通过后正常推进。
 
-- 进入：`enter --expected <摘要> --stage <实际阶段号>`；仅用于 Gate Check 分支 c，能力门控通过之后执行。分支 d 是恢复执行，不重复写入。
-- 完成：`complete --expected <摘要> --stage <阶段号> --pack-dir <激活域包目录> --value <结论>`；结论为 `approve`、`edit`、`skip`、`deferred` 或 `none`。`edit`、`skip` 须附说明；强制审查阶段不能用 `none`，手动模式不能用 `deferred`。工具检查域包声明及该阶段产物，并对阶段 1、3 执行结构化校验。
-- 失败：阶段 5 七轮用尽后使用 `fail --expected <摘要> --stage 5`，按 mode 保持失败或回拨。
-- 阶段 5 失败后用户选择修复：`rework --expected <摘要> --stage 4`，仅允许回到阶段 4；重新完成阶段 4 后按门禁协议 §2 的特殊分支重试阶段 5。
-- 模式：`mode --expected <摘要> --value <manual|semi-auto|full-auto>`。
-- 审查：`review --expected <摘要> --stage <实际阶段号> --value <approve|edit|skip|accept|exit>`；`edit`、`skip`、`accept` 另传 `--note "<说明>"`。`approve` 对应 Enter。
-- 跳过：`bypass --expected <摘要> --stage <实际跳过阶段号> --note "<至少五字原因>"`。命令行 `workflow-bypass` 的实际跳过阶段是 target_stage 减一。
+## 4. status 转换约束
 
-路径和人工说明必须作为独立参数传递；不得把用户输入直接拼入由 shell 解释的命令。需要经过 shell 时，先按当前 shell 的规则完整转义参数。
+- 只能由 /tw:* 命令的 Exit Gate 推进状态，**禁止手改 state.json**
+- `skipped` 必须伴随 bypasses 记录（双向对账）
+- `failed` 仅预期出现在 `5_verify`（其他阶段出现视为异常）
+- bypass 不允许回退（target_stage 必须 > current_stage）；**强烈不建议 bypass 阶段 5**（质量闸门）
 
-非零退出码立即停止，不用旧摘要自动重试；重新读取状态后重新判断。锁文件目录 `.state.json.lock` 遗留时，先核实 `owner.json`、主机和进程再人工处理，不按年龄自动清除。更新入口只原子替换状态文件，不更新看板或 `.current`；状态提交后刷新看板失败，应先核验状态再恢复看板，不重复执行状态操作。
+## 5. 阶段产出物
 
-此入口只覆盖上述已迁移操作；初始化、部分审查和其他回拨仍按既有协议执行，故尚不对所有写入路径承诺并发互斥。不得以此绕过 Exit Gate 或能力门控。
+产出物写入 `<feature>/` 目录，文件名由激活域包的 `pack.yaml artifacts` 声明。默认规范（各域包一致）：
+
+| 阶段 | 产出文件 |
+|---|---|
+| 1_business | stage1_business.md + stage1_cases.md + stage1_cases.json（业务知识 + 用例清单：人读 + 机器读） |
+| 2_data | stage2_data.md |
+| 3_assertion | stage3_assertions.md **+ stage3_assertions.json**（双格式：人读 + 机器读） |
+| 4_case | stage4_plan.md + stage4_files.md |
+| 5_verify | stage5_verify.log |
+| 6_e2e | stage6_e2e.md |
+| 7_report | stage7_report.md |
+| 8_kb_feedback | stage8_kb_feedback.md |
+
+每个 stage 产出文件末尾固定两节：**Skill 回写记录**（坑点路由结果）、**人工介入记录**。
+
+## 6. dashboard.md 协议
+
+- 头部固定格式（validate 正则对账依据）：`**X / N 完成** | **Y 进行中** | **Z 未启动**`
+- 分桶：🟢 已完成 / 🟡 进行中（按阶段倒序分组）/ 🔴 未启动
+- `_template` 不计入功能数
+- 手工维护 + 每次状态变更后刷新 + validate 对账
+
+## 7. 自动运行模式（mode 字段）
+
+### 7.1 三种模式对比
+
+| 模式 | 启动命令 | 推进方式 | 暂停点 | 适用场景 |
+|---|---|---|---|---|
+| `manual` | `/tw:new-feature` | 用户手动调 `/tw:workflow-next` | 每阶段出口 | 学习期 / 需要细粒度控制 |
+| `semi-auto` | `/tw:auto` | `/tw:auto` 或 `/tw:continue` 自动推进 | 阶段 1/3/4/5 出口 | 日常 feature（推荐） |
+| `full-auto` | `/tw:auto-full` | `/tw:auto-full` 或 `/tw:continue` 自动推进 | 无 | 极简单 feature / 信任 AI 判断 |
+
+### 7.2 暂停点定义（semi-auto 模式）
+
+阶段 1/3/4/5 出口为暂停点，自动推进时在这些位置停下等待用户确认：
+
+| 暂停点 | 阶段 | 审查内容 | 用户选项 |
+|---|---|---|---|
+| 0 | 阶段 1 出口（业务知识） | 展示「召回来源与范围」+ KB 覆盖——这是阶段内第 0 步**前置确认门**的补确认（召回已按 profile 默认来源执行），edit 修正范围 → 重新召回并更新产出 | Enter 继续 / edit 修改 / skip 跳过 / exit 退出 |
+| 1 | 阶段 3 出口（断言设计） | 展示断言表格，确认"测什么" | Enter 继续 / edit 修改 / skip 跳过 / exit 退出 |
+| 2 | 阶段 4 出口（用例开发） | 展示用例产出，确认"怎么写" | 同上 |
+| 3 | 阶段 5 出口（本地验证） | 展示测试结果 | pass 时同上；fail 时停止，修复后复测 |
+
+### 7.3 自动推进机制
+
+`/tw:auto` 和 `/tw:auto-full` 技能内部维护推进循环：
+
+```
+for stage in 1..8:
+    执行阶段 skill（Exit Gate 更新 state.json）
+    if mode == semi-auto and stage in [1, 3, 4, 5]:
+        暂停，展示审查 UI，等待用户输入
+        if 用户选择 exit: break
+    else:
+        自动继续下一阶段
+```
+
+`/tw:continue` 技能从 `state.json.current_stage` 恢复，按相同逻辑继续推进。
+
+### 7.4 与手动模式的兼容性
+
+- `mode` 字段默认 `manual`，老 workflow（无 mode 字段）视为 manual
+- `/tw:workflow-next` 仅响应 manual 模式；在 semi-auto/full-auto 模式下提示用户使用 `/tw:continue`
+- `/tw:auto` / `/tw:auto-full` 仅响应 manual 模式（创建新 feature）；已存在的 workflow 用 `/tw:continue` 恢复
+
+### 7.5 错误处理
+
+- 阶段 5 失败时：semi-auto 暂停让用户决策；full-auto 也停止，修复重验通过后才进入回归
+- 任何阶段异常退出：`/tw:continue` 从 `current_stage` 恢复，重跑当前阶段
+- 用户选择 `exit`：workflow 停留在当前阶段，后续可用 `/tw:continue` 或 `/tw:workflow-next` 手动继续

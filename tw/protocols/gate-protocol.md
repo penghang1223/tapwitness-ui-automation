@@ -1,74 +1,203 @@
-# Gate Protocol — 所有阶段命令的执行框架
+# Gate Protocol（门禁协议 v1.0）
 
-> 分发器五步编排的门禁细节集中在本文件；分发器只给指针。
+> 所有 /tw:* 阶段命令的执行框架。分发器 SKILL.md 只是薄壳，真正的门禁逻辑在这里。
+> 分发器固定五步：**Gate Check → 读 profile → 加载域包 → 执行阶段指令 → Exit Gate**。
 
-## §2 Gate Check 四分支（C=current_stage, N=本命令阶段）
-| 分支 | 条件 | 行为 |
+## 0. 前置：profile 检查
+
+每个分发器第 2 步读取项目根相对路径 `.claude/project_profile.md`：
+
+- **缺失** → 停止执行，输出引导："本项目未接入 TW 工作流。请先运行 `/tw:project-scan` 探索并组装工作流。"（不自动探索，显式触发）
+- 存在 → 记录 `pack`（激活域包）、`paths`、`run`、`data_layer`、`kb`、`external_sync`、正文项目坑点表
+
+## 1. Gate Check（入口闸门，阶段命令必须执行）
+
+```
+1. 读 .claude/workflows/.current
+   → 不存在：停止，提示"无活跃工作流。请先 /tw:new-feature <name>"
+2. 读 .claude/workflows/<feature>/state.json
+3. 四分支校验 current_stage（N = 本命令的阶段号）：
+   a. current_stage < N        → 拒绝："请先完成阶段 <current_stage>（/tw:workflow-next 查看）"
+   b. current_stage > N 且
+      阶段 N status == done    → 提示"阶段 N 已完成。按下方重开规则处理，bypass 仅允许向前"，停止
+   c. current_stage == N 且
+      status ∈ {pending, failed} → 置 in_progress（started_at=now），继续执行
+      （failed 仅阶段 5 出现：表示修复后重跑，正常进入）
+   d. current_stage == N 且
+      status == in_progress    → 继续执行（恢复中断的阶段）
+```
+
+**特殊分支（阶段 5）**：旧任务指针为 4 且 4 已完成、5 失败时，确认修复后同时将指针改为 5、5 置 in_progress 并更新 started_at。新任务回拨时重开 4，须先完成 4，再按正常出口进入 5。6 发现新增测试失败时，归档当前回归证据，同一次写入将 5 重开为 in_progress、指针设为 5、6 恢复 pending，清空过期完成时间与判定。再次验证通过才可进入 6。
+
+## 2. Exit Gate（出口闸门，五步顺序执行，缺一不可）
+
+### Step 1 写产出物
+按 `pack.yaml artifacts.<N>` 声明的文件名写入 `.claude/workflows/<feature>/`。
+模板优先级：域包 `templates_dir` > 框架 `templates/_template/`。
+产出文件末尾固定两节：`## Skill 回写记录`、`## 人工介入记录`。
+
+### Step 2 审查门
+按域包阶段指令给出的判据判定是否需要用户确认：
+
+- **强制审查门的阶段**：1（用例清单）、3（断言清单）、4（用例大纲）——写完产出后**暂停**，等用户确认 OK 才进 Step 3
+- **阶段 1 特殊门（三道）**：
+  1. **前置确认门**：召回来源与范围确认发生在阶段指令**第 0 步**（召回之前），不在 Exit Gate——manual 暂停等确认后才开始召回
+  2. **实质缺口门**：召回后 UNKNOWN/CONFLICT/资料缺失影响用例派生时暂停（第 4 步，条件触发）
+  3. **用例审核门**：派生完用例清单后在 Exit Gate 暂停，用户逐条 keep/merge/delete/edit（第 6 步，强制）
+  非 manual 模式：三道门均记 `review_needed=true`，按 profile 默认来源召回并派生；
+  semi-auto 由 auto skill 在阶段 1 出口暂停点统一补确认与审核，full-auto 产出必须标注
+  「⚠️ 召回范围未经用户确认」「⚠️ 用例清单未经用户审核」
+- **阶段 3 审查门判据**（与 `tw/protocols/assertion-protocol.md` 对齐）：
+  1. 覆盖是否全（按 `stage1_cases.json` 逐用例核对，每条用例至少一条断言）
+  2. 路由是否合理（`route_provisional` 默认 true，阶段 4 可修订）
+  3. 严重级别与执行强度是否恰当（A/B/C × hard/soft/negative）
+  4. 等待策略是否声明（每条断言 `wait_condition` + `timeout_ms`）
+  5. 有无过度断言（视觉断言排除、第三方系统细节排除）
+  6. 关键业务结果是否多路由并举（任务书提交/安保检查单提交/状态流转 → UI+DB 双断言）
+- 其他阶段：指令未声明审查门则直接推进
+- 判定 `human_intervention`：用户修正/补充/否决过 → `true` + intervention_note；AI 独立完成 → `false`
+
+**自动模式下的审查门行为**：
+
+| 调用方 | mode | Step 2 审查门行为 |
 |---|---|---|
-| a | C < N | 拒绝："请先完成阶段 C" |
-| b | C > N 且阶段 N 为 done | 提示已完成；重跑需先改产出并手动重置 |
-| b' | C > N 且阶段 N 为 skipped | 提示"阶段 N 已被 bypass"，拒绝重跑；需移除 bypasses 并重置 |
-| c | C == N 且 status ∈ {pending, failed} | 确认可进入；域包门控通过后置 in_progress（写 started_at） |
-| d | C == N 且 status == in_progress | 继续（恢复中断） |
+| `/tw:workflow-next` | manual | 强制审查门阶段暂停，等待用户确认（现状） |
+| `/tw:auto` | semi-auto | **不暂停**，记录 `review_needed=true`，继续 Step 3-5；暂停由 auto skill 在 Exit Gate 完成后统一处理 |
+| `/tw:auto-full` | full-auto | **不暂停**，记录 `review_needed=true`，继续 Step 3-5；auto-full 全程无暂停 |
+| `/tw:continue` | semi-auto / full-auto | 同 `/tw:auto` 或 `/tw:auto-full` |
 
-特殊分支：8 阶段 `C==4` 且 `4_case=done` 且 `5_verify=failed` → 视同分支 c 重跑阶段 5。
-`C == N` 且 status 为 done/skipped 在自洽规则下不可能出现。
+实现方式：Exit Gate Step 2 读取 `state.json.mode`，若 `mode != manual` 则跳过暂停，仅记录审查需求。auto skill 负责在 Exit Gate 完成后检查 `review_needed` 并展示暂停 UI。
 
-## §3 profile 解析（两级 + 端解析）
-两级：feature 带 subsystem 且 `.claude/profiles/<subsystem>.md` 存在 → 用子系统 profile；否则用 `.claude/project_profile.md`；两者都缺 → 停止并引导 /tw:project-scan。
-端解析：feature 有 `platform` 且 profile 有 `pack_by_platform` → pack = 映射值；否则 pack = profile 的 `pack`。
-`kb` / `external_sync` 始终从仓库级 profile 读。
+### Step 3 更新 state.json
+```
+stages.<key>.status = done
+stages.<key>.completed_at = now
+stages.<key>.human_intervention = true/false
+current_stage = N+1
+stages.<N+1>.status = in_progress, started_at = now   （N<8 时）
+```
+**阶段 5 失败路径**：所有模式都停止正常回归。产品或环境问题保留现场，停在 5 等待诊断和复测。脚本修复 7 轮用尽时归档本次尝试，一次写入 `5_verify.status=failed`、`current_stage=4`、`4_case.status=in_progress`，更新阶段 4 开始时间并去掉旧完成时间。刷新看板后停止循环，提示 `/tw:ui-test-diagnosis`。零执行或全跳过记未验证，不能进入 6。
 
-### §3.1 阶段能力门控
-每次调用阶段命令，包含直接调用和自动调用，都在宿主项目根运行 `python3 "<插件根>/tw/tools/validate_workflow.py" --check-stage "<激活域包目录>" --stage <N>`，将占位符换成实际路径和阶段号。校验激活域包 `pack.yaml.stages."<N>"` 的状态、阶段文件及引用。仅当检查返回 0 才继续；`stub`、缺失、非法或文件不可用均报告原因并停止，不执行阶段指令或写入工作流状态。profile 解析和本门控均完成后，§2 分支 c 按 `tw/protocols/state-protocol.md §8` 的 `snapshot` + `enter` 写入；更新失败即停止。分支 d 不重复执行进入操作。
+### Step 4 坑点三层路由回写（强制，无新增也要显式标注"本阶段无新增坑点"）
 
-## §4 Exit Gate 五步（缺一不可）
-1. **写产出物**：按 `pack.yaml.artifacts.<N>` 写文件；文本产出末尾固定 `## Skill 回写记录` + `## 人工介入记录`。阶段 1 和 3 在继续审查及更新状态前运行 `python3 "<插件根>/tw/tools/validate_artifacts.py" --workflow 8-stage --feature-dir ".claude/workflows/<feature>" --stage <N>`。将占位符换成实际路径和阶段号；非零退出码即停止，修正产物后重试，不推进状态。该检查只针对本次阶段产出，历史已完成阶段不回溯阻断。阶段 3 找不到阶段 1 的用例文件时输出警告，不做用例引用对账。
-2. **审查门**：强制门为阶段 1/3/4。manual 暂停；semi-auto 记 `review_needed=true` 继续；full-auto 记 true 无人审。
-   四选项：`[Enter]` / `[edit]` / `[skip]` / `[exit]`。[skip] 跳的是审查门，不写 bypasses。
-3. **更新状态**：按 state-protocol §8 的 `snapshot` + `complete` 提交当前阶段、激活域包与审查结论；失败即停止。工具按 state-protocol §3 重算 `current_stage`，保留已经 skipped 的阶段和 bypass 记录。仅当所指阶段为 pending 且通过能力门控时将其置为 in_progress；未通过时保持 pending，下次调用仍受门控。遇到 failed 或特殊回拨按 §4.3 处理，不能覆盖为 in_progress。全部终态时完成值为 9，不建第 9 个键。
-4. **坑点三层路由**：无新增也要显式写"本阶段无新增坑点"。Q1 换同栈项目还会出现吗（否→项目层 project_profile 坑点表）；Q2 换栈还会吗（否→域层 .claude/tw_feedback.md，禁止直接改缓存）；Q3 是业务语义吗（是→业务层 KB，按 kb.writeback）。域层入队必须打印队列计数。
-5. **刷新 dashboard + 校验**：按 state-protocol §7 刷看板；运行非 strict 的 `tw/tools/validate_workflow.py`。
+对每条坑点候选（域包指令结尾的「Exit Gate 输入」应带路由建议），按判定启发式落位：
 
-### §4.3 失败路径（按 mode 四套独立规则，表为唯一裁决）
+```
+Q1 换一个同技术栈的项目，它还会出现吗？
+   否 → 【项目层】写入 .claude/project_profile.md 正文「项目坑点表」
+   是 → Q2
+Q2 换一个技术栈（如 iOS 换 Web），它还会出现吗？
+   否 → 【域层】追加到项目内 `.claude/tw_feedback.md`（待提交队列，随项目 git 保存）
+        格式：`| 日期 | 阶段 | 现象 | 根因 | 对策 | 适用平台 | 状态(待提交) |` + 来源 feature
+        ⚠️ 不直接改 plugin 缓存里的 pack pitfalls.md（升级会丢失）；
+        由 `/tw:feedback` 整理后提交维护者，合入域包发版全员共享。
+        （维护者本机若存在框架源码仓库，可选"直接写入源码仓库"捷径）
+   是 → Q3
+Q3 它是业务语义/流程规则吗？
+   是 → 【业务层】KB（按 profile.kb.writeback：
+        auto=当场写入并在 stage8 汇总；manual=记入 stage8 待办；off=仅记录）
+   否（纯工程常识）→ 不入库，仅记入当次阶段产出
+```
 
-| 场景 | mode | 状态变更 | 回拨 / 计数 |
-|---|---|---|---|
-| 8 阶段 5，7 轮用尽 | manual / semi-auto | `5_verify=failed`，`current_stage=4` | 回拨到 4；提示 `/tw:ui-test-diagnosis` |
-| 8 阶段 5，7 轮用尽 | full-auto | `5_verify=failed`，`current_stage` 停在 5 | **不回拨；停止推进并报告**（不继续阶段 6） |
-| 录制 4，7 轮用尽 | manual / semi-auto | `4_run=failed`，`current_stage=3`，`3_case.status=in_progress` | 回拨到 3；`rework_round += 1` |
-| 录制 4，7 轮用尽 | full-auto | `4_run=failed`，`current_stage` **保持 4**（首个非 done/skipped 即 4，自洽） | **不回拨，`rework_round` 不变**；停止推进 |
-| 录制 5，结论「需修」 | manual / semi-auto / full-auto | `5_review=done`，`current_stage=3`，`3_case.status=in_progress` | 回拨到 3；`rework_round += 1`；full-auto 同样自动回拨，受 `> 2` 上限约束 |
-| 录制 5，审核链路本身失败 | 任意 | `5_review=failed`，`current_stage` **保持 5** | 不回拨、不计数；停止并报告 |
+统一行格式：
+- 项目层/域层表格：`| 日期 | 阶段 | 现象 | 根因 | 对策 |`（域层多一列 `适用平台`）
+- 每次回写同步记入产出文件的「Skill 回写记录」节
 
-8 阶段阶段 5 失败写入使用 state-protocol §8 的 `snapshot` + `fail`；失败即停止，不使用旧摘要重试。
+**Step 4 完成后即时反馈（强制）**：
 
-> `rework_round` 严格是「**回拨进入阶段 3 的次数**」，没有发生回拨就不加一（故 full-auto 阶段 4 用尽、`5_review=failed` 都不计数）。`rework_round > 2` 是第 5 行的上限子约束，不是独立的安全阀。
->
-> **`5_review=failed` 的语义**：只保留给审核动作本身没能完成（独立子代理启动失败、审核产物不完整、审核所需输入缺失）；正常结论「需修」写 `5_review=done` + 回拨阶段 3。
->
-> **8 阶段 full-auto 的源码矛盾裁决**：源码 `auto-full` 曾写阶段 5 失败后「继续推进阶段 6」，但 `current_stage` = 第一个非 done/skipped 的阶段号，5 既然 failed 只能是 5，继续推进会让状态文件非法。**裁决：记录 `failed` 后停止推进并报告**。确实想跑回归时只能显式把 `5_verify` 置 `skipped` 并写 bypass 留痕，不能靠 failed 着往下走。
->
-> 录制侧细则见 `tw/workflows/record-driven/protocols/state-protocol.md §3`，两处口径必须一致。
+若本阶段有域层坑点入队（写入了 tw_feedback.md），**必须**打印：
 
-## §4.4 自动推进模式与两类暂停机制
+```
+✓ 域层坑点已入队 .claude/tw_feedback.md（当前队列 N 条待提交）
+```
 
-| 命令 | mode | 暂停点 | 异常处理 |
-|---|---|---|---|
-| `new-feature` + `workflow-next` | manual | 每阶段出口 | 用户逐段驱动 |
-| `auto` | semi-auto | 阶段 1/3/4/5 出口 | 阶段 5 失败让用户选 fix/skip/exit |
-| `auto-full` | full-auto | 无 | 阶段 5 失败 → 记录 failed 并停止推进（见 §4.3 裁决） |
-| `continue` | 读 state | 同原 mode | 从 `current_stage` 恢复 |
-| `record-feature` + 单阶段命令 | manual | 阶段级 | — |
-| `record-auto` | semi-auto | 阶段 1e / 2 出口 / 3a / 5 出口 | 回拨感知，超限停止 |
-| `record-auto --full` | full-auto | 无（不等待用户） | 3 类必须停 + 2 类确定性处理（录制 gate-protocol §5.4） |
+其中 N 为读取 tw_feedback.md 后统计的 `状态=待提交` 行数。若 tw_feedback.md 不存在或无待提交条目，不打印（避免噪音）。
 
-**两类暂停门不可混用**：
+这条提示是协议强制的，不是建议。目的是让用户感知到 tw_feedback.md 的存在，建立反馈队列的心智模型。
 
-1. **Exit Gate 级审查门 / 自动模式暂停点**：Step 2 读 `state.json.mode`；manual 当场暂停，非 manual 先记 `review_needed=true` 不暂停。**暂停由 auto / record-auto skill 在 Exit Gate 完成后统一展示**，阶段 skill 不得重复实现。统一四选项 `[Enter] / [edit] / [skip] / [exit]`。
-2. **阶段内部子步骤门（录制 1e / 3a）**：不在 Exit Gate，**UI 由阶段指令展示**。manual 暂停；**semi-auto 会停**（record-auto 把 1e/3a 当作与阶段 2/5 出口同级的暂停点，等用户输入）；full-auto 不暂停但记 `review_needed=true`。不要套用「非 manual 一律只记不暂停」——那条只适用于第 1 类。阶段内部选项：1e 只有 `Enter/edit/exit`（无 skip）；录制阶段 5 为 `Enter/fix/accept/exit`。
+**项目约定回填（profile 标了 `greenfield: true` 时强制；通常落在首个 feature 的阶段 8）**：
 
-**`[skip]` 跳的是审查门、不是阶段**：两条工作流一致，审查门的跳过**不写 `bypasses`**；`bypasses` 只记阶段级跳过（与 `status: skipped` 双向对账）。批准回写 `false/false`，edit/skip/accept 回写 `true/false` + note；exit 保持退出前的 human_intervention 与 `review_needed=true`，full-auto 保持 `false/true`。已完成阶段的 human_intervention 不得为 null。semi-auto 出口审查对应刚执行的阶段，恢复时先处理已完成且未审查的门；full-auto 不因这些标记暂停。录制阶段 5 的 `[fix]` 回拨阶段 3、`[accept]` 用户裁定放行记 note，二者都不写 bypasses。
+新项目接入时「项目约定」是空的（无存量样本可提炼），阶段 4 只能按**域包默认风格基线**
+（playwright-python：`references/page_object_guide.md` §0）写代码，并把那 5 维在
+`stage4_plan.md` 里标为「默认（§0）」。首个 feature 收尾时**必须**：
 
-## §5 职责边界
-L0 协议只写与方法无关的规则；栈细节下沉域包阶段指令；域包只引用协议章节号、不复述条款；状态只由 Exit Gate 写。阶段级作业纪律见 `stage-registry.md §6`。
+1. 把实际采用的 5 维约定（定位符风格 / 用例结构 / 命名规范 / fixture 约定 / 断言风格）
+   回填进 profile「项目约定」，每条注明依据（本次产出的文件路径）
+2. 把开发中发现的**存量现状与域包硬规则的冲突**写进「项目现状偏差」（不是「项目约定」——
+   它不是要被沿用的风格，例如项目基类公开 `self.page`）
+3. 摘掉 frontmatter 的 `greenfield: true`（删行或置 false）
+
+不做这一步的后果：下一个 feature（很可能是另一个会话）无从知道上一个选了什么，会再选一套
+→ 同项目风格分叉；而下次 `/tw:project-scan` 增量重扫执行"先计数再下结论"时，会把两种写法
+都数进"主流"，从此没有真相源。`validate_workflow.py --profile <profile>` 会持续报
+`[greenfield]` warning 直到回填完成——**处置方式是回填，不是删标记**。
+
+### Step 5 刷新 dashboard.md + validate
+- 把 feature 移到对应阶段桶，更新头部计数与统计表
+- 运行 `python "<plugin>/tw/tools/validate_workflow.py" --workflows-dir "<项目>/.claude/workflows" --profile "<项目>/.claude/project_profile.md" --feature "<feature_name>"`（非 strict），有新 warning 当场处理
+  （替换为插件及宿主绝对路径和本次任务名。校验失败立即停止）
+
+## 3. 职责边界（硬约束）
+
+- **域包文件（stages/*.md）禁止直接写 state.json / .current / dashboard.md**——状态推进只能由分发器在 Exit Gate 执行（约束 C3）
+- 域包阶段指令以「Exit Gate 输入」小节收束：产出物清单、审查门结论建议、坑点候选（带路由标注）
+- `/tw:new-feature` 只负责创建（建目录/state/.current/dashboard 首行），元命令（workflow-status/next/bypass）只负责调度——创建与调度分离
+
+## 3.5 bypass 建议（反模式警告）
+
+`/tw:workflow-bypass` 是低频操作，以下阶段 bypass 需三思：
+
+- **阶段 5（verify）**：**强烈不建议**。verify 是质量闸门，bypass 后本地验证缺失，可能污染 E2E 回归结果。
+- **阶段 8（wiki-feedback）**：**不建议**。阶段 8 是知识反哺，bypass 会丢失本 feature 的业务知识回流机会。若本 feature 有踩坑或新认知，建议先跑 `/tw:wiki-feedback` 完成反哺再 bypass。
+
+bypass 前请确认：本阶段确实无新产出 / 无踩坑 / 无待确认项。bypass 后 `tw_feedback.md` 队列不会被更新，域层坑点失去最后一次被识别的机会。
+
+## 4. 自动运行模式下的 Exit Gate 行为
+
+### 4.1 Exit Gate 五步流程基本不变，Step 2 有模式差异
+
+Exit Gate 的五步流程（写产出物 → 审查门 → 更新 state → 坑点路由 → 刷新 dashboard）在所有 mode 下保持一致，**除了 Step 2 审查门**：
+
+- `mode == manual`：Step 2 按现状暂停（强制审查门阶段等待用户确认）
+- `mode ∈ {semi-auto, full-auto}`：Step 2 不暂停，仅记录审查需求；暂停由 auto skill 在 Exit Gate 完成后统一处理
+
+详见 Step 2 章节的"自动模式下的审查门行为"表格。
+
+### 4.2 推进方式由调用方决定
+
+Exit Gate 完成后，工作流如何推进取决于调用方的 mode：
+
+| 调用方 | mode | Exit Gate 后的行为 |
+|---|---|---|
+| `/tw:workflow-next` | manual | 停止，等待用户再次调用 |
+| `/tw:auto` | semi-auto | 检查是否为暂停点（阶段 1/3/4/5），是则暂停等待用户确认，否则自动执行下一阶段 |
+| `/tw:auto-full` | full-auto | 直接自动执行下一阶段，无暂停 |
+| `/tw:continue` | semi-auto 或 full-auto | 从 current_stage 恢复，按对应 mode 逻辑继续推进 |
+
+### 4.3 暂停点机制（semi-auto 模式）
+
+`/tw:auto` 在阶段 1/3/4/5 的 Exit Gate 完成后暂停，展示审查 UI
+（阶段 1 的暂停包含两部分：**第 0 步前置确认门的补确认** + **用例清单审核**——
+召回与派生已按 profile 默认来源执行，用户 [edit] 修正范围后须重新召回/派生并更新产出）：
+
+```
+⏸️ 阶段 N 完成 - <阶段名>审查
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+[该阶段产出摘要]
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+选择:
+  [Enter] 确认，继续下一阶段
+  [edit]  输入修改意见，AI 调整后重新展示
+  [skip]  仅对允许免审的门记录审查决定，不写 bypasses
+  [exit]  退出，稍后手动继续（workflow 停留在当前阶段）
+```
+
+### 4.4 验证失败
+
+半自动和全自动均执行 Step 3 的阶段 5 失败路径。失败不能选择跳过进入正常回归。修复后再从磁盘读取指针和阶段状态。
+
+### 4.5 与现有命令的交互
+
+- `/tw:workflow-next` 检测到 `mode != manual` 时，提示："当前 workflow 处于 <mode> 模式，请使用 `/tw:continue` 继续"
+- `/tw:auto` / `/tw:auto-full` 检测到已有 workflow（current_stage > 1）时，提示："已存在活跃 workflow <feature>，请使用 `/tw:continue` 恢复"
+- `/tw:continue` 读取 `state.json.mode`，按对应模式逻辑推进

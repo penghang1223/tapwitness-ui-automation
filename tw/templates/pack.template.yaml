@@ -1,30 +1,49 @@
-pack_id: <kebab-case，与目录名一致>
+# ============ TW 域包 manifest 模板（pack spec v1.0）============
+# 复制本模板到 tw/packs/<pack_id>/pack.yaml 并按需填写。
+# 约束：C1 八槽位必填 / C2 引用文件必须存在（含 auxiliary；C2R 反向：stages/
+#       references/tools 下存在的 *.md 必须已声明）/ C3 禁写状态文件
+#       C4 坑点带路由标注 / C5 pack.yaml+pitfalls.md 必有 / C6 阶段指令六段结构
+
+pack_id: <kebab-case，必须与目录名一致>
 version: 1.0.0
 display_name: <人类可读名称>
 min_core_version: 1.0.0
-tech:
-  stack: <规范栈标识>
-  platforms: [web]
-  signals:
-    deps_python: []
-    deps_node: []
-    deps_gradle: []
-    files_any_of: []
-    dirs_any_of: []
-    negative: []
-stages:
+
+tech:                              # 技术栈声明（Scout 匹配用）
+  stack: <规范栈标识，如 playwright-python>
+  platforms: [web]                 # web | ios | android | desktop
+  signals:                         # Scout 检测信号（命中计分：deps×3 / 配置×2 / 目录×1 / negative×-5）
+    deps_python: []                # requirements/pyproject 中的包名
+    deps_node: []                  # package.json 依赖
+    deps_gradle: []                # build.gradle 依赖
+    files_any_of: []               # 特征文件 glob
+    dirs_any_of: []                # 特征目录
+    negative: []                   # 命中则扣分（防误配）
+
+stages:                            # C1：8 个槽位必须全部声明
   "1": { name: 业务知识召回, command: business-context, file: stages/stage1_business_context.md, status: implemented }
-  "2": { name: 测试数据构造, command: ui-test-data, file: stages/stage2_test_data.md, status: implemented }
-  "3": { name: 断言设计, command: ui-test-assertion, file: stages/stage3_assertion.md, status: implemented }
-  "4": { name: 用例开发, command: ui-test-case, file: stages/stage4_case_dev.md, status: implemented, references: [] }
-  "5": { name: 本地验证, command: verify, file: stages/stage5_verify.md, status: implemented, substeps: [] }
-  "6": { name: 端到端, command: ui-test-e2e, file: stages/stage6_e2e.md, status: implemented }
-  "7": { name: 开发汇报, command: report, file: stages/stage7_report.md, status: implemented }
-  "8": { name: 知识反哺, command: wiki-feedback, file: stages/stage8_kb_feedback.md, status: implemented }
-auxiliary:
-  dump-page: { file: tools/dump_page.md }
-  failure-taxonomy: { file: references/failure_taxonomy.md }
-artifacts:
+  "2": { name: 测试数据构造, command: ui-test-data,      file: stages/stage2_test_data.md,        status: implemented }
+  "3": { name: 断言设计,     command: ui-test-assertion, file: stages/stage3_assertion.md,        status: implemented }
+  "4": { name: 用例开发,     command: ui-test-case,      file: stages/stage4_case_dev.md,         status: implemented,
+         references: [] }          # 可选：随阶段指令一并加载的参考文件
+  "5": { name: 本地验证,     command: verify,            file: stages/stage5_verify.md,           status: implemented,
+         substeps: [] }            # 可选：Exit Gate 子步骤文件（如 runner 注册）
+  "6": { name: 端到端,       command: ui-test-e2e,       file: stages/stage6_e2e.md,              status: implemented }
+  "7": { name: 开发汇报,     command: report,            file: stages/stage7_report.md,           status: implemented }
+  "8": { name: 知识反哺,     command: wiki-feedback,     file: stages/stage8_kb_feedback.md,      status: implemented }
+  # status: stub 表示占位（骨架包），/tw:workflow-next 遇到 stub 会告警并停止推进
+
+auxiliary: {}                      # 可选：辅助能力 { 名称: { file: 相对路径 } }；C2 校验 file 必须存在
+#  能力键是 skills 与域包间的门控契约：skills 按键的存在性决定功能可用性，不硬编码域包白名单。
+#  当前被消费的键（新增键需同步消费方 skill）：
+#    dump-page        → /tw:dump-page 的实现            { file: tools/dump_page.md }
+#    failure-taxonomy → /tw:ui-test-diagnosis 引用      { file: references/failure_taxonomy.md }
+#    record           → /tw:record 实现；与录制工作流 applies_to_packs 双向对账（W3R）
+#    env-setup        → /tw:env-setup 实现（环境体检）   { file: tools/env_setup.md }
+#    setup-mcp        → /tw:setup-mcp 实现（移动端 MCP） { file: tools/setup_mcp.md }
+#    mcp-setup-guide  → /tw:project-scan 步骤 2.5 的 MCP 安装检测文档
+
+artifacts:                         # C2：各阶段产出物（validate 对账依据）
   "1": [stage1_business.md, stage1_cases.md, stage1_cases.json]
   "2": [stage2_data.md]
   "3": [stage3_assertions.md, stage3_assertions.json]
@@ -33,7 +52,9 @@ artifacts:
   "6": [stage6_e2e.md]
   "7": [stage7_report.md]
   "8": [stage8_kb_feedback.md]
-pitfalls: pitfalls.md
-kb:
+
+pitfalls: pitfalls.md              # C5：必填，允许空表头
+templates_dir: templates           # 可选：覆盖框架通用产出模板
+kb:                                # 与 KB 的交互协议（路径在 profile，pack 只定义方法）
   recall_protocol: stages/stage1_business_context.md
   writeback_protocol: stages/stage8_kb_feedback.md

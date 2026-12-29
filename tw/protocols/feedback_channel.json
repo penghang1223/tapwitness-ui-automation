@@ -1,0 +1,6 @@
+{
+  "description": "框架级反馈默认通道（/tw:feedback 自动加载；项目 profile 的 feedback_channel 可覆盖）",
+  "issue_url": "https://github.com/penghang1223/tapwitness-ui-automation/issues/new",
+  "issue_platform": "github",
+  "auto_submit": false
+}

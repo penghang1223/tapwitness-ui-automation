@@ -1,11 +1,103 @@
-# setup_mcp（android-appium）
+# MCP 配置实现（android-appium 域）
 
-本文件是域包 `auxiliary.setup-mcp` 指向的能力实现，skill 仅按能力键存在性判断可用性。
-## 步骤
-1. 从 profile 读取运行参数与目录约定。
-2. 执行本能力对应的栈相关操作，产出落盘到约定位置。
-3. 输出可供下游阶段消费的结果。
+> 由元命令 `/tw:setup-mcp` 委托调用，不直接触发。
 
-## 移动端 MCP 配置
-1. 检查设备/模拟器连接；2. 配置 MCP server；3. 验证可用设备清单。
-未声明本能力的域包应停止并提示非移动端无需配置。
+## 前置检查
+
+### 1. 检测当前 `.mcp.json`
+
+```bash
+cat .mcp.json 2>/dev/null || echo "NOT_FOUND"
+```
+
+## 配置逻辑
+
+### 情况 1：`.mcp.json` 不存在
+
+创建新文件：
+
+```json
+{
+  "mcpServers": {
+    "mobile-mcp": {
+      "command": "npx",
+      "args": ["-y", "@mobilenext/mobile-mcp@latest"]
+    }
+  }
+}
+```
+
+若用户指定 `appium-mcp` 或 `both`，追加对应配置。
+
+### 情况 2：`.mcp.json` 已存在
+
+读取现有配置，检查 `mcpServers` 中是否已有 `mobile-mcp` / `appium-mcp`：
+- 已有 → 提示"已配置，跳过"
+- 没有 → 追加配置（不覆盖已有）
+
+## 配置模板
+
+### mobile-mcp（推荐）
+
+```json
+{
+  "mobile-mcp": {
+    "command": "npx",
+    "args": ["-y", "@mobilenext/mobile-mcp@latest"]
+  }
+}
+```
+
+### appium-mcp（复杂场景）
+
+```json
+{
+  "appium-mcp": {
+    "command": "node",
+    "args": ["/path/to/appium-mcp/index.js"],
+    "env": {
+      "APPIUM_HOST": "localhost",
+      "APPIUM_PORT": "4723"
+    }
+  }
+}
+```
+
+**注意**：appium-mcp 需要用户先安装 Appium 并克隆仓库，路径需用户手动修改。
+
+### both（两者并存）
+
+合并上述两个配置。
+
+## 输出
+
+配置完成后，输出配置内容：
+
+```
+✅ 已写入 .mcp.json
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+{
+  "mcpServers": {
+    "mobile-mcp": {
+      "command": "npx",
+      "args": ["-y", "@mobilenext/mobile-mcp@latest"]
+    }
+  }
+}
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+⚠️ 请重启 Claude Code 使配置生效
+
+重启后，AI 在 stage4 会自动调用 mobile_inspect 获取页面元素。
+```
+
+## 验证
+
+重启后，用户可测试：
+1. 确保设备已连接：`adb devices`
+2. 询问 AI："列出当前连接的设备"
+3. AI 应自动调用 `mobile_list_devices`
+
+## 参考文档
+
+详细配置说明见 `references/android_mcp_setup.md`。

@@ -1,40 +1,33 @@
-# 阶段 5：本地验证（android-appium 域）
-
-## 目标
-本阶段在 android-appium 域产出「本地验证」所需的事实与文件，为下一阶段提供可核验输入。
+# 阶段 5：本地验证（Android Appium 域）
 
 ## 前置输入
-- 从磁盘重读上游产出（禁止依赖对话记忆）；缺文件即停并说明来源。
-- profile 字段 `paths` / `run` / `data_layer` 的相关项。
+stage3/4 产出（强制磁盘重读）；profile.run（Grid/本地模式、设备池）；pitfalls.md
 
 ## 步骤
-### 5-0. 前置检查
-确认输入齐全、profile 已解析、域包能力键可用。
-
-### 5-a. 依协议执行（真相源 stage-registry.md §6.4）
-- **从磁盘重读 stage3/stage4 产出**，禁用对话记忆。
-- **≤7 轮探查-修复循环**：测试命令取 `run.test_command`；失败先读取 `paths.screenshot_dir` 下可获取的截图及对应页面证据；按断言三维归因（超时→脚本/环境，值不对→产品缺陷，C 类→仅告警）；缺页面事实时按需采集当前上下文证据写回 `page_cache/`。
-- **禁止放宽断言迁就实现**（`tw/protocols/assertion-protocol.md §4`）。用尽后按 `tw/protocols/gate-protocol.md §4.3` 四套 mode 分支处理，manual/semi-auto 提示 `/tw:ui-test-diagnosis`。
-
-### 5-b. 证据落盘
-页面证据写入 `<feature>/page_cache/<slug>/` 并更新 manifest；定位符必须标来源。
-
-### 5-c. Android 失败排查
-- 记录脱敏后的设备型号、系统版本、应用版本、Appium 与 UiAutomator2 驱动版本；检查设备连接、前台应用、系统授权与当前上下文。
-- 从同一次失败收集截图、原生页面层级和相关日志；WebView 的 HTML 仅在实际处于 WebView 且可获取时收集，缺失的证据明确标注。
-- 将元素未出现、系统弹窗、会话中断与业务结果错误分开归因；重跑前恢复测试数据与设备前置条件。
-
-## 产出要求
-产出：`stage5_verify.log`。文件末尾固定两节：`## Skill 回写记录`、`## 人工介入记录`。
-
-## 审查门判据
-无强制审查门，按 Exit Gate 收尾。
-
-## Exit Gate 输入
-- 产出物：stage5_verify.log
-- 审查门结论建议：证据齐全则建议通过；有 UNKNOWN/CONFLICT 则列缺口。
-- 坑点候选：无新增则显式写「本阶段无新增坑点」。
+1. 环境就绪：
+   - 本地模式：`adb devices` 有设备；base_appium 自动起 Appium Server + 原子锁
+   - Grid 模式：GRID_HUB_URL 可达；Hub 有在线 Node
+   - apk 版本与目标环境一致
+2. 语法检查 → 单用例 → 全文件（命令从 profile.run 取）
+3. 判定：
+   | 结果 | 下一步 |
+   |---|---|
+   | PASSED | 连跑 3 次 → 阶段 6 |
+   | 元素找不到 | dump 页面树对比 id/包名替换是否生效 → 修 PO |
+   | InvalidSessionIdException | 会话崩 → 释放锁 + 重启 Appium/设备重跑 |
+   | Activity 跳错 | 检查入口 Activity 与登录态 |
+   | 数据问题 | 重造数/等同步 |
+   | 锁占用卡死 | 查 ~/device_locks 僵尸锁（PID 已死）→ 自动回收或手动清 |
+4. 探查-修复循环（≤7 轮）：每轮 uiautomator dump + 截图 + logcat 存档 → 对比 → 修 → 重跑单例。
+   现场产物落 `page_cache/<slug>/`（位置见 `tw/protocols/dump-artifact-protocol.md`），
+   与阶段 4 采集共用同一目录，**同一页不采第二次**。
+   7 轮不过 → failed + 回拨 4 + /tw:ui-test-diagnosis
+5. flaky：连跑 3 次；设备差异类 flaky 进 quarantine 台账（stage6）
 
 ## 反模式
-❌ 凭想象写定位符 / 放宽断言迁就实现 / 跳过 Exit Gate。
-✅ 有证据才产出 / 每步可核验 / 五步收尾缺一不可。
+- ❌ 失败不释放锁就重跑 → ✅ 先 release_device_server_client
+- ❌ 盲改 id → ✅ 先 dump 树确认包名替换后实际值
+- ❌ 跑 1 次过就提 → ✅ 连跑 3 次
+
+## Exit Gate 输入
+stage5_verify.log（命令/模式/设备/结果/3 次 flaky/现场引用）；PASS→6；FAIL→failed+回拨 4

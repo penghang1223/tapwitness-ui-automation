@@ -1,36 +1,48 @@
 ---
 name: verify
-description: "[TW 阶段5] 本地验证。<触发词：跑测试 / 本地验证 / 修测试 / 探查修复循环 / verify / 失败归因>"
+description: >
+  [TW 阶段5] 本地验证通用入口（跨技术栈命令恒定，做法随域包而变）。按项目 profile 自动加载激活域包
+  （playwright/ios-appium/android 等）的阶段 5 指令。探查-修复循环（≤7 轮），失败回拨阶段 4。触发：跑一下看看 / 验证改动 / verify / 用例写完了跑跑看。
 ---
 
-# /tw:verify — 本地验证
+# /tw:verify — 阶段 5：本地验证
 
-> 本技能是 TW 框架 L0 的薄分发器，只做五步编排；门禁与做法的真相源是协议与域包指令，本文件不复述条款。
-> 本 plugin 根目录下的 tw/ 子目录（相对本 SKILL.md 为 ../../tw/）；路径不确定就搜索 **/tw/protocols/gate-protocol.md。无斜杠命令的宿主按 tw/protocols/host-protocol.md §2 把本命令解析为读取本 SKILL.md 并执行。
+> 本 skill 是 TW 框架的薄分发器，不含任何技术栈内容。
+> 框架文件定位：本 plugin 根目录下的 `tw/` 子目录（相对本 SKILL.md 为 `../../tw/`）。
+> 若路径无法确定，用 Glob 搜索 `**/tw/protocols/gate-protocol.md` 定位 plugin 根。
 
-## Step 1 · Gate Check
-读取宿主项目 .current 指向的 feature，打开 .claude/workflows/<feature>/state.json，按 tw/protocols/gate-protocol.md §2 的四分支校验 current_stage（本命令对应阶段 5，状态键 5_verify）；分支 c 的状态写入延后至 Step 3 能力门控通过。特殊分支与失败回拨以 tw/protocols/gate-protocol.md §2 / §4.3 为准。
+> 仅显式传 `--pilot <任务名>` 时，先读插件 `docs/runtime-pilot.md`，按 `8-stage` 试点分支调用 `tw/runtime_cli.py`。不得进入下方旧流程或读写其指针。指定阶段须与 plan 返回的阶段 5 一致。
 
-## Step 2 · 解析 profile
-按 tw/protocols/gate-protocol.md §3 解析两级 profile 与端解析（pack_by_platform）；记录 paths / run / data_layer / kb / external_sync 与项目坑点表。
+## 固定程序（逐步执行，不得跳步）
 
-## Step 3 · 加载域包
-按 tw/protocols/gate-protocol.md §3.1 检查并加载 `stages."5"`；门控通过后再执行 Step 1 待写入的分支 c。能力键门控按 auxiliary 判断，不硬编码域包名。substeps 在 Exit Gate 步骤中执行（如 runner 注册）。
+### Step 1 Gate Check
+Read 本 plugin 的 `tw/protocols/gate-protocol.md` 与 `tw/protocols/state-protocol.md`，
+执行 Gate Check 节（N=5）：读 `.claude/workflows/.current` → `<feature>/state.json`，
+四分支校验 `current_stage`。不满足 → 报告状态并停止。
+特别地，阶段 5 失败回拨后的重跑场景按协议进入（见 gate-protocol.md「特殊分支（阶段 5）」）。
 
-## Step 4 · 执行阶段指令
-严格按域包阶段指令执行。按域包指令跑单测并按断言三维字段归因；≤7 轮，禁止放宽断言迁就实现。
-证据纪律：用例派生见 tw/protocols/case-expansion-protocol.md，断言设计见 tw/protocols/assertion-protocol.md，页面证据落盘见 tw/protocols/dump-artifact-protocol.md。
+### Step 2 解析 profile（三级，多子系统+混合端支持）
+在更新状态前执行 `python -I "<plugin>/tw/runtime_cli.py" resolve --project-root "<项目>" --workflow 8-stage --feature "<feature_name>" --legacy`。使用工具虚拟环境和绝对路径，以 `binding.pack` 选择清单，按 `sources.pack` 相对项目 `.claude/` 读取实际配置。歧义或配置错误时停止，不用根包兜底。
+- 约定读取：混合子系统优先读「项目约定（<platform> 端）」小节，无则读平铺约定；
+  同时读「项目现状偏差」小节（存量写法违反硬规则，新代码**不沿用**）
+- 记录：`pack`、`paths`、`run`、`data_layer`、对应端「项目约定」「项目现状偏差」与
+  「项目坑点表」；`kb`/`external_sync` 从仓库级 project_profile.md 读
 
-## Step 5 · Exit Gate
-按 tw/protocols/gate-protocol.md §4 的五步收尾：①写产出物 ②审查门（无强制审查门） ③更新状态（只有 Exit Gate 写状态）④坑点三层路由（无新增也要显式写明）⑤刷新看板并运行 `python3 "<插件根>/tw/tools/validate_workflow.py" --workflows-dir .claude/workflows`。插件根为本 SKILL.md 的上两级；工作流目录相对宿主项目根。
-失败路径的 mode 分支见 tw/protocols/gate-protocol.md §4.3。
+### Step 3 加载域包
+Read 本 plugin 的 `tw/packs/<pack>/pack.yaml`：确认 `stages."5".status == implemented`
+（stub → 告警停止）；Read 其 `file` 指向的阶段指令（+ references/substeps 声明的附件）——substeps 在 Exit Gate 时执行，非随阶段指令一并读取；
+Read 域包 `pitfalls.md`，与 profile 项目坑点表合并入工作上下文。
 
-## 命令边界
-| 想做的事 | 走哪个 |
-|---|---|
-| 从零理解业务再开发 | 8 阶段 `/tw:new-feature` |
-| 已能手工跑通一条流程，想派生整套用例 | `/tw:record-feature` |
-| 给已有用例加测试点 | `/tw:ui-test-case` |
-| 基于已开发完成的用例派生新场景 | `/tw:ui-test-extend` |
-| 修 bug / 调试失败 | `/tw:ui-test-diagnosis` |
-| 只想录一段代码骨架 | `/tw:record`（不进状态机） |
+### Step 4 执行阶段指令
+按域包 stage5 指令执行（跑测试、失败时探查-修复循环 ≤7 轮）。
+- 测试命令从 `profile.run.test_command` 取，不硬编码
+- **强制从磁盘重读** `stage3_assertions.md/.json` 与 `stage4_plan.md`（禁用对话记忆）
+- 归因为定位符/断言不符且缺 DOM 事实 → 按域包指令**按需采集单页**并写回 page_cache（若域包声明）再修；禁止猜着改定位符/断言——阶段 4 分级采集延后的页面在此补事实
+
+### Step 5 Exit Gate
+按 gate-protocol.md 的 Exit Gate 节执行五步：
+写产出物（pack.artifacts."5" 声明）→ 审查门（判定 human_intervention） → 更新 state.json
+→ 坑点三层路由回写 → 刷新 dashboard.md + 运行 validate（非 strict）。
+
+全部通过：提示下一步 `/tw:ui-test-e2e`。
+探查-修复循环用尽仍失败：按 gate-protocol.md「阶段 5 失败路径」处理（状态置位与回拨由协议执行），提示 `/tw:ui-test-diagnosis`。

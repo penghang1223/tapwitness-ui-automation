@@ -1,40 +1,54 @@
-# 阶段 5：本地验证（ios-appium 域）
+# 阶段 5：本地验证（iOS Appium 域）
 
 ## 目标
-本阶段在 ios-appium 域产出「本地验证」所需的事实与文件，为下一阶段提供可核验输入。
+真跑验证。失败时走探查-修复循环（dump DOM → 修定位符 → 重跑，≤7 轮）。
 
 ## 前置输入
-- 从磁盘重读上游产出（禁止依赖对话记忆）；缺文件即停并说明来源。
-- profile 字段 `paths` / `run` / `data_layer` 的相关项。
+- stage3/stage4 产出（**强制磁盘重读**）
+- `profile.run`（命令/环境启动方式）；坑点表 + 本域 pitfalls.md
 
 ## 步骤
-### 5-0. 前置检查
-确认输入齐全、profile 已解析、域包能力键可用。
 
-### 5-a. 依协议执行（真相源 stage-registry.md §6.4）
-- **从磁盘重读 stage3/stage4 产出**，禁用对话记忆。
-- **≤7 轮探查-修复循环**：测试命令取 `run.test_command`；失败先读取 `paths.screenshot_dir` 下可获取的截图及对应页面证据；按断言三维归因（超时→脚本/环境，值不对→产品缺陷，C 类→仅告警）；缺页面事实时按需采集当前上下文证据写回 `page_cache/`。
-- **禁止放宽断言迁就实现**（`tw/protocols/assertion-protocol.md §4`）。用尽后按 `tw/protocols/gate-protocol.md §4.3` 四套 mode 分支处理，manual/semi-auto 提示 `/tw:ui-test-diagnosis`。
+### 1. 环境就绪
+- Appium Server 在跑（profile.run 里的启动命令；状态接口探活）
+- 模拟器已启动（profile.run.device）
+- 数据就绪（阶段 2 验证过 App 端可见；旧数据先重造）
 
-### 5-b. 证据落盘
-页面证据写入 `<feature>/page_cache/<slug>/` 并更新 manifest；定位符必须标来源。
+### 2. 语法检查 → 单用例 → 全文件
+命令从 profile.run.test_command 取；先单个用例跑通再全文件。
 
-### 5-c. iOS 失败排查
-- 记录脱敏后的设备或模拟器、iOS、应用、Appium 与 XCUITest 驱动版本；检查设备连接、WebDriverAgent 会话、前台应用与系统授权。
-- 从同一次失败收集截图、原生页面层级和相关日志；仅在实际 WebView 中收集可获得的 HTML，采集失败应注明原因。
-- 区分无障碍节点未暴露、键盘遮挡、系统弹窗、会话异常与业务断言失败；恢复前置条件后再重跑。
+### 3. 判定
+| 结果 | 下一步 |
+|---|---|
+| PASSED | 连跑 3 次确认不 flaky → 阶段 6 |
+| 断言失败 | 看截图确认页面 → 修码或回阶段 3 修断言 |
+| 元素找不到 | **先 dump/Inspector 看实际页面，不盲改** |
+| 登录/手势失败 | 查 pitfalls（Memory Leak 弹窗/手势时序） |
+| 数据问题 | 重造数/核对配置 |
+| Session 挂 | 重启模拟器 + Appium |
 
-## 产出要求
-产出：`stage5_verify.log`。文件末尾固定两节：`## Skill 回写记录`、`## 人工介入记录`。
+### 4. 探查-修复循环（定位符/结构类失败，≤7 轮）
+每轮：截图 + `driver.page_source` 存 XML → 对比实际 DOM 与预期定位符
+（存在？name/label？enabled/visible？ScrollView 内需 swipe？父级层级？）→
+修 page_objects → 重跑失败单例。
+现场产物落 `page_cache/<slug>/`（位置见 `tw/protocols/dump-artifact-protocol.md`），
+与阶段 4 采集共用同一目录，**同一页不采第二次**。
+7 轮不过 → status=failed，current_stage 回拨 4，转 `/tw:ui-test-diagnosis`，保留 7 轮 dump。
 
-## 审查门判据
-无强制审查门，按 Exit Gate 收尾。
+### 5. 调试效率规则
+单字段调试超 2 次失败即暂停：看截图 → 看 page source 实际值 → Inspector 实时看 →
+写独立小脚本 30 秒验证 → 分析完再改。禁盲试 5+ 种方法。
 
-## Exit Gate 输入
-- 产出物：stage5_verify.log
-- 审查门结论建议：证据齐全则建议通过；有 UNKNOWN/CONFLICT 则列缺口。
-- 坑点候选：无新增则显式写「本阶段无新增坑点」。
+### 6. flaky 检查
+连跑 3 次全过才进阶段 6。
 
 ## 反模式
-❌ 凭想象写定位符 / 放宽断言迁就实现 / 跳过 Exit Gate。
-✅ 有证据才产出 / 每步可核验 / 五步收尾缺一不可。
+- ❌ 盲改定位符跑完整测试 → ✅ 先 dump 再改
+- ❌ 跑 1 次过就提 → ✅ 连跑 3 次
+- ❌ 失败直接加 retry → ✅ 先看截图找根因
+
+## Exit Gate 输入
+- 产出物：stage5_verify.log（命令/结果/flaky 3 次/截图引用）
+- PASS → 执行 substeps（stage5b 注册 runner）+ 外部同步按 profile.external_sync
+- FAIL → failed + 回拨 4 + 诊断提示
+- 坑点回写检查：无新增也显式标注

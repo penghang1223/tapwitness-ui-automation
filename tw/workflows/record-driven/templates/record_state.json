@@ -5,32 +5,19 @@
   "mode": "manual",
   "current_stage": 1,
   "stages": {
-    "1_capture": {
-      "status": "in_progress",
-      "started_at": "<ISO-8601>",
-      "human_intervention": null,
-      "intervention_note": null
-    },
-    "2_casegen": {
-      "status": "pending",
-      "human_intervention": null,
-      "intervention_note": null
-    },
-    "3_case": {
-      "status": "pending",
-      "human_intervention": null,
-      "intervention_note": null
-    },
-    "4_run": {
-      "status": "pending",
-      "human_intervention": null,
-      "intervention_note": null
-    },
-    "5_review": {
-      "status": "pending",
-      "human_intervention": null,
-      "intervention_note": null
-    }
+    "1_capture": { "status": "in_progress", "started_at": "<ISO-8601>", "human_intervention": null, "intervention_note": null },
+    "2_casegen": { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "3_case":    { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "4_run":     { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "5_review":  { "status": "pending", "human_intervention": null, "intervention_note": null }
   },
-  "bypasses": []
+  "bypasses": [],
+  "_schema_notes": {
+    "status": "pending | in_progress | done | skipped | failed",
+    "human_intervention": "true(用户介入,须配 intervention_note) | false(AI独立) | null(未执行)",
+    "current_stage": "1-6；6=全部完成；4_run 失败 或 5_review 需修 时回拨 3",
+    "mode": "manual(默认,逐阶段调用) | semi-auto(/tw:record-auto,阶段 2/5 暂停) | full-auto(/tw:record-auto --full,无暂停)",
+    "rework_round": "可选整数，回拨进入阶段 3 的次数（3_case 上）；阶段 5「需修」与阶段 4 失败共用，>2 停止推进报警人工介入",
+    "protocol": "详见 tw plugin: tw/workflows/record-driven/protocols/state-protocol.md"
+  }
 }

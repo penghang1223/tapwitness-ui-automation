@@ -2,29 +2,94 @@ workflow_id: record-driven
 version: 1.1.0
 display_name: 录制驱动 UI 自动化工作流
 min_core_version: 1.0.0
+
 description: >
-  人工录制一条真实流程，随后拆解、派生、开发、执行并独立审核。5 个阶段、自包含协议与校验器。
+  人工录制一条真实业务流程 → 派生完整功能用例集 → 开发用例 → 执行并自愈 → 独立代码审核。
+  审核放在执行之后：审核对象是**跑通后存活下来的最终代码**（含执行阶段探查-修复循环
+  的改动），不再审核"还没跑过、随后又被循环改掉"的中间版本。
+  与 8 阶段工作流**独立并行**：不共享状态机、不共享状态文件、不触碰 L0 的 8 阶段协议。
+
 applies_to_packs: [playwright-python]
+
+# ---- 状态存储（与 8 阶段工作流完全隔离）----
 state:
-  dir: .claude/record-workflows
-  state_file: record_state.json
+  dir: .claude/record-workflows          # 独立目录树；8 阶段的是 .claude/workflows
+  state_file: record_state.json          # 独立文件名；8 阶段的是 state.json
   current_pointer: .current
   dashboard: dashboard.md
-  max_stage: 6
+  max_stage: 6                           # 6 = 全部完成（对齐 8 阶段工作流的 9=完成）
+
+# ---- 5 个阶段槽位 ----
+# pack_path 是相对「激活域包目录」的路径，由分发器按 profile.pack 解析
+# references 支持三种基准：workflows/record-driven/...（工作流子树）、
+#   references/...、tools/...（域包根）、../../protocols/...（框架 L0 协议）
+# 声明原则：阶段「前置输入」中的必读依赖必须声明（分发器 Step 3 随阶段指令一并加载）；
+#   标注「可选」的（如 midscene_patterns.md）不声明，由阶段指令按需读取
 stages:
-  "1": { key: 1_capture, name: 录制, command: record-capture, pack_path: workflows/record-driven/stages/stage1_capture.md, references: [tools/record.md], status: implemented, review_gate: none }
-  "2": { key: 2_casegen, name: 生成用例, command: record-casegen, pack_path: workflows/record-driven/stages/stage2_casegen.md, references: [../../protocols/case-expansion-protocol.md], status: implemented, review_gate: mandatory }
-  "3": { key: 3_case, name: 开发用例, command: record-dev, pack_path: workflows/record-driven/stages/stage3_case_dev.md, references: [], status: implemented, review_gate: substep }
-  "4": { key: 4_run, name: 执行并修复, command: record-run, pack_path: workflows/record-driven/stages/stage4_run.md, references: [], status: implemented, review_gate: none }
-  "5": { key: 5_review, name: 代码审核, command: record-review, pack_path: workflows/record-driven/stages/stage5_review.md, references: [workflows/record-driven/references/code_review_checklist.md], status: implemented, review_gate: mandatory }
+  "1":
+    key: 1_capture
+    name: 录制
+    command: record-capture
+    pack_path: workflows/record-driven/stages/stage1_capture.md
+    references: [tools/record.md]
+    status: implemented
+    review_gate: none
+    purpose: 用 playwright codegen 录制一条真实业务流程，产出可运行脚本骨架
+  "2":
+    key: 2_casegen
+    name: 生成用例
+    command: record-casegen
+    pack_path: workflows/record-driven/stages/stage2_casegen.md
+    references: [../../protocols/case-expansion-protocol.md, references/element_ui_patterns.md]
+    status: implemented
+    review_gate: mandatory
+    purpose: 从一条录制拆解出独立场景，派生正向/边界/负面用例清单（--single 只输出录制的这一条），并为每条用例制定数据准备/清理计划
+  "3":
+    key: 3_case
+    name: 开发用例
+    command: record-dev
+    pack_path: workflows/record-driven/stages/stage3_case_dev.md
+    references: [references/page_object_guide.md, references/element_ui_patterns.md, references/lean_code_ladder.md]
+    status: implemented
+    review_gate: substep              # 3a plan 阶段暂停
+    purpose: 按用例清单开发 Page Object + 测试代码
+  "4":
+    key: 4_run
+    name: 执行并修复
+    command: record-run
+    pack_path: workflows/record-driven/stages/stage4_run.md
+    references: [references/debug_playbook.md]
+    status: implemented
+    review_gate: none
+    purpose: 跑通用例，失败走 7 轮探查-修复循环，用尽则回拨阶段 3
+  "5":
+    key: 5_review
+    name: 代码审核
+    command: record-review
+    pack_path: workflows/record-driven/stages/stage5_review.md
+    references: [workflows/record-driven/references/code_review_checklist.md, references/element_ui_patterns.md, references/page_object_guide.md, references/lean_code_ladder.md]
+    status: implemented
+    review_gate: mandatory
+    purpose: 子代理独立审核跑通后的最终代码（PO 规范/断言覆盖/坑点/脆弱定位符），问题分级；通过即工作流完成
+
+# ---- 阶段产出物（Exit Gate 据此校验）----
+# 只登记校验器可字面对账的固定文件名（不支持 glob）：阶段 1 的 recorded/*.py 不在此列，
+# 其存在性由 stage1 指令 1b（录后检查存在且非空）与 stage2 前置检查 2-0（缺则停止）双保险
 artifacts:
   "1": [stage1_record.md]
   "2": [stage2_cases.md, stage2_cases.json]
   "3": [stage3_plan.md, stage3_files.md]
   "4": [stage4_run.log]
   "5": [stage5_review.md]
+
+# ---- 回拨规则 ----
 rollback:
-  "4": 3
-  "5": 3
+  "4": 3    # 7 轮探查-修复用尽仍失败 → 回阶段 3
+  "5": 3    # 审核存在阻塞项 → 回阶段 3 修，重走 3→4→5 整轮（≤2 轮）
+
+# ---- status=failed 允许出现的阶段（其余阶段 failed 视为异常）----
 failed_allowed: [4_run, 5_review]
+
+# ---- semi-auto 模式的暂停点（阶段出口）----
+# 阶段 3 的暂停发生在阶段内部的 3a（plan）子步骤，不在出口，故不列入
 pause_points: [2, 5]

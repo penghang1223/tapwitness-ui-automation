@@ -1,41 +1,117 @@
-# 阶段 4：用例开发（android-airtest 域）【强制审查门】
-
-## 目标
-本阶段在 android-airtest 域产出「用例开发」所需的事实与文件，为下一阶段提供可核验输入。
+# 阶段 4：用例开发（Android Airtest 域）【强制审查门，4a→4b】
 
 ## 前置输入
-- 从磁盘重读上游产出（禁止依赖对话记忆）；缺文件即停并说明来源。
-- profile 字段 `paths` / `run` / `data_layer` 的相关项。
+- stage3 产出（强制磁盘重读）；profile「项目约定」（**缺项或 greenfield → 按
+  references/app_page_guide.md §0 默认风格基线，plan 里标「默认（§0）」；硬规则不可被
+  约定覆盖，存量冲突记「项目现状偏差」，新代码不沿用））；references/app_page_guide.md
+  （**文头三档优先级 + §0 默认风格基线**）
 
 ## 步骤
-### 4-0. 前置检查
-确认输入齐全、profile 已解析、域包能力键可用。
 
-### 4-a. 依协议执行（真相源 stage-registry.md §6.3）
-- **4-0 重复性检查**：写代码前按 `paths.test_root` 中英双语并行查重（测试文件名关键词 + PO 英文类名）。
-- **4-pre DOM 分级采集**（不全部硬采）：缓存/存量 PO 命中免采；断言密集的新页面才采集并写 `page_cache/`；其余延后由阶段 5 按需补采。
-- **4a-0 DOM 冲突对照**：用真实 DOM 逐条对照 stage3 断言，`impl` 与 `route` 双轨修订，冲突登记进 `stage4_plan.md` 的「DOM 冲突修订表」。
-- **4a plan 审查门**七项、**4b 每个定位符标来源**（`page_cache/xxx#L42` / 存量 PO / codegen，缺页不许猜）见 §6.3；证据落盘见 `tw/protocols/dump-artifact-protocol.md §1/§2/§5`。
+### 4-pre. 获取页面元素信息【强制】
 
-### 4-b. 证据落盘
-页面证据写入 `<feature>/page_cache/<slug>/` 并更新 manifest；定位符必须标来源。
+**在写任何代码之前，必须先获取目标页面的元素信息。**
 
-### 4-c. Airtest 与 Poco 取证
-- 根据应用实际技术栈确定 Poco 驱动和设备连接方式，核对目标设备及窗口；使用 Poco 层级可可靠定位时记录控件属性和父子范围。
-- 控件层级不可用时才依据实际截图设计图像匹配，记录原图、裁剪区域、分辨率和缩放条件；对动画、系统弹窗和相似图标单独评估误匹配。
-- 等待界面进入可验证状态后断言业务结果，禁止仅凭点击未报错判定成功。Poco 初始化及 Android 示例见 [Airtest 官方文档](https://airtest.doc.io.netease.com/en/IDEdocs/poco_framework/5_poco_example/)。
+> 产物落盘位置见 `tw/protocols/dump-artifact-protocol.md`（本域：`ui.xml` +
+> `screenshot.png`，落 `page_cache/<slug>/`）。**不要另起位置**——阶段 5 与后续
+> feature 靠该路径复用事实。
 
-## 产出要求
-产出：`stage4_plan.md, stage4_files.md`。文件末尾固定两节：`## Skill 回写记录`、`## 人工介入记录`。
+#### Step 1: 尝试 MCP 工具（首选）
 
-## 审查门判据
-逐条确认产出依据与覆盖；人工批准后才推进。
+**若 mobile-mcp 或 appium-mcp 已配置**：
+
+1. 确保设备已连接：`adb devices`
+2. AI 自动调用 MCP 工具：
+   - 优先 `mobile_inspect`（mobile-mcp）
+   - 或 `mobile_get_screen`（appium-mcp）
+3. 获取 UI 层级，分析元素
+
+**输出提示**：
+```
+📱 正在通过 MCP 获取页面元素...
+✅ 已获取 UI 层级，分析中...
+```
+
+#### Step 2: MCP 不可用时的降级方案
+
+**若 MCP 未配置**：
+
+提示用户手动执行 dump 命令：
+```
+⚠️ MCP 工具未配置，需要手动 dump 页面
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+请执行以下命令：
+mkdir -p .claude/workflows/<feature>/page_cache/<slug>
+adb shell uiautomator dump /sdcard/ui.xml && adb pull /sdcard/ui.xml .claude/workflows/<feature>/page_cache/<slug>/ui.xml
+adb exec-out screencap -p > .claude/workflows/<feature>/page_cache/<slug>/screenshot.png
+
+完成后告知我，我会分析元素。
+
+💡 推荐配置 MCP 以自动化此流程：
+  方式 1：运行 /tw:setup-mcp
+  方式 2：claude mcp add mobile-mcp -- npx -y @mobilenext/mobile-mcp@latest
+```
+
+#### Step 3: 输出元素清单
+
+```
+📋 页面元素分析结果
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+可用 resource-id（Poco 控件模式）：
+  - com.example.demo.uat:id/username_input
+  - com.example.demo.uat:id/password_input
+  - com.example.demo.uat:id/login_btn
+
+可用 text（poco(text=...)）：
+  - "登录"
+  - "忘记密码"
+
+H5 区域（需图像模式）：
+  - WebView 节点
+
+需图像兜底的自绘控件：
+  - 顶部导航栏图标
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+```
+
+#### Step 4: 基于元素清单设计 locator
+
+在 4a 大纲中，locator 设计必须基于 dump 结果，**禁止凭空猜测**。
+
+**定位模式选择**：
+- 有稳定 resource-id → Poco 控件模式（首选）
+- 有稳定 text → `poco(text=...)`
+- H5 区域 / 自绘控件 → Airtest 图像模式
+- 单一方式不稳 → 位置链兜底
+
+### 4a 大纲（stage4_plan.md）→ 暂停审查
+必含：文件清单 / 每 Case 步骤摘要（含弹窗序列）/ 断言逐条对 stage3 id /
+定位模式选择论证（Poco/图像/链，为什么）/ 期望数据 JSON / 基准设备声明。
+
+## 4b 实现 → stage4_files.md
+### PO 层硬规范
+- 继承 base_page_app.BasePage；`__init__(self, poco, conf)`，元素 ID 走 conf 配置
+- 稳定文本用 `poco(text=...)`；自绘控件用图像模板（1080×2244 基准）
+- 登录后权限弹窗处理内置（允许/仅使用期间允许）
+- H5 页先处理 vconsole 遮挡
+- 方法只操作不断言；wait_for_page 确认页面到达
+
+### 用例层硬规范
+- 场景用例命名沿用项目现状（中文场景名，见 demo_mobile 现有用例）或按 profile 约定
+- allure.title 中文业务标题；步骤 allure.step
+- 断言在 test 层（PO 不断言）
+- 日期/时间滚轮用精确滑动方法，禁手写大滑动
+- teardown：回主界面 + 权限状态复位；try/except 幂等
+
+### PR 清单（自查）
+ID 走配置 / 弹窗处理 / vconsole 处理 / 模板分辨率基准 / 阈值注释 /
+wait_for_page / PO 无断言 / teardown 幂等 / 基准设备声明
+
+## 反模式（回写积累）
+- ❌ ID 写死进 PO → ✅ conf 配置注入
+- ❌ 图像阈值随意调 → ✅ 先查模板是否过期
+- ❌ 原生滑动碰滚轮 → ✅ 精确滑动方法
+- ❌ 忽略 H5 vconsole 遮挡 → ✅ 先移开
 
 ## Exit Gate 输入
-- 产出物：stage4_plan.md, stage4_files.md
-- 审查门结论建议：证据齐全则建议通过；有 UNKNOWN/CONFLICT 则列缺口。
-- 坑点候选：无新增则显式写「本阶段无新增坑点」。
-
-## 反模式
-❌ 凭想象写定位符 / 放宽断言迁就实现 / 跳过 Exit Gate。
-✅ 有证据才产出 / 每步可核验 / 五步收尾缺一不可。
+stage4_plan.md + 代码 + stage4_files.md；反模式回写检查（无新增也标注）

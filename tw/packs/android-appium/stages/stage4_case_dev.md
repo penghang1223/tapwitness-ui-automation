@@ -1,41 +1,112 @@
-# 阶段 4：用例开发（android-appium 域）【强制审查门】
-
-## 目标
-本阶段在 android-appium 域产出「用例开发」所需的事实与文件，为下一阶段提供可核验输入。
+# 阶段 4：用例开发（Android Appium 域）【强制审查门，4a→4b】
 
 ## 前置输入
-- 从磁盘重读上游产出（禁止依赖对话记忆）；缺文件即停并说明来源。
-- profile 字段 `paths` / `run` / `data_layer` 的相关项。
+stage3 产出（强制磁盘重读）；profile「项目约定」（**缺项或 greenfield → 按
+references/app_page_guide.md §0 默认风格基线，plan 里标「默认（§0）」；硬规则不可被约定
+覆盖，存量冲突记「项目现状偏差」，新代码不沿用））；references/app_page_guide.md（**文头
+三档优先级 + §0 默认风格基线**）
 
-## 步骤
-### 4-0. 前置检查
-确认输入齐全、profile 已解析、域包能力键可用。
+## 4-pre. 获取页面元素信息【强制】
 
-### 4-a. 依协议执行（真相源 stage-registry.md §6.3）
-- **4-0 重复性检查**：写代码前按 `paths.test_root` 中英双语并行查重（测试文件名关键词 + PO 英文类名）。
-- **4-pre DOM 分级采集**（不全部硬采）：缓存/存量 PO 命中免采；断言密集的新页面才采集并写 `page_cache/`；其余延后由阶段 5 按需补采。
-- **4a-0 DOM 冲突对照**：用真实 DOM 逐条对照 stage3 断言，`impl` 与 `route` 双轨修订，冲突登记进 `stage4_plan.md` 的「DOM 冲突修订表」。
-- **4a plan 审查门**七项、**4b 每个定位符标来源**（`page_cache/xxx#L42` / 存量 PO / codegen，缺页不许猜）见 §6.3；证据落盘见 `tw/protocols/dump-artifact-protocol.md §1/§2/§5`。
+**在写任何代码之前，必须先获取目标页面的元素信息。**
 
-### 4-b. 证据落盘
-页面证据写入 `<feature>/page_cache/<slug>/` 并更新 manifest；定位符必须标来源。
+> 产物落盘位置见 `tw/protocols/dump-artifact-protocol.md`（本域：`ui.xml` +
+> `screenshot.png`，落 `page_cache/<slug>/`）。**不要另起位置**——阶段 5 与后续
+> feature 靠该路径复用事实。
 
-### 4-c. Android 原生定位
-- 确认当前测试上下文是原生界面还是 WebView；以实际层级证据为准，记录包名、页面与节点属性。WebView 按其真实上下文取证，不把原生层级当成网页 DOM。
-- 对可用且稳定的控件优先评估完整 `resource-id` 和无障碍描述；同一属性匹配多个元素时限定父容器或向应用团队申请稳定标识。Compose 测试标签是否映射为资源 ID 要以设备与驱动配置实测为准。
-- 权限弹窗、软键盘与系统界面分别建模；断言业务结果而非仅验证点击成功。定位策略参见 [UiAutomator2 官方文档](https://appium.github.io/appium-uiautomator2-driver/latest/reference/locator-strategies/)。
+### Step 1: 尝试 MCP 工具（首选）
 
-## 产出要求
-产出：`stage4_plan.md, stage4_files.md`。文件末尾固定两节：`## Skill 回写记录`、`## 人工介入记录`。
+**若 mobile-mcp 或 appium-mcp 已配置**：
 
-## 审查门判据
-逐条确认产出依据与覆盖；人工批准后才推进。
+1. 确保设备已连接：`adb devices`
+2. AI 自动调用 MCP 工具：
+   - 优先 `mobile_inspect`（mobile-mcp）
+   - 或 `mobile_get_screen`（appium-mcp）
+3. 获取 UI 层级，分析元素
+
+**输出提示**：
+```
+📱 正在通过 MCP 获取页面元素...
+✅ 已获取 UI 层级，分析中...
+```
+
+### Step 2: MCP 不可用时的降级方案
+
+**若 MCP 未配置**：
+
+提示用户手动执行 dump 命令：
+```
+⚠️ MCP 工具未配置，需要手动 dump 页面
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+请执行以下命令：
+mkdir -p .claude/workflows/<feature>/page_cache/<slug>
+adb -s <device_serial> shell uiautomator dump /sdcard/ui.xml
+adb -s <device_serial> pull /sdcard/ui.xml .claude/workflows/<feature>/page_cache/<slug>/ui.xml
+adb -s <device_serial> exec-out screencap -p > .claude/workflows/<feature>/page_cache/<slug>/screenshot.png
+
+完成后告知我，我会分析元素。
+
+💡 推荐配置 MCP 以自动化此流程：
+  方式 1：运行 /tw:setup-mcp
+  方式 2：claude mcp add mobile-mcp -- npx -y @mobilenext/mobile-mcp@latest
+```
+
+### Step 3: 输出元素清单
+
+```
+📋 页面元素分析结果
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+可用 resource-id（AppiumBy.ID）：
+  - <com.example.demo.uat>:id/username_input
+  - <com.example.demo.uat>:id/password_input
+  - <com.example.demo.uat>:id/login_btn
+
+可用 text：
+  - "登录"
+  - "忘记密码"
+
+需 XPath 兜底的元素：
+  - 无 ID 的控件
+
+注意：包名统一写默认 uat，运行时自动替换
+━━━━━━━━━━━━━━━━━━━━━━━━━━
+```
+
+### Step 4: 基于元素清单设计 locator
+
+在 4a 大纲中，locator 设计必须基于 dump 结果，**禁止凭空猜测**。
+
+**定位符策略**：
+- 有稳定 resource-id → `AppiumBy.ID`（首选）
+- 有稳定 text → `AppiumBy.XPATH` with `@text`
+- 复杂层级 → `AppiumBy.XPATH`（注意包名用默认 uat）
+
+## 4a 大纲（stage4_plan.md）→ 暂停审查
+必含：文件清单 / 每 Case 步骤（含 Activity 链）/ 断言逐条对 stage3 id /
+定位策略（ID 含默认包名 uat + 运行时替换机制说明）/ 期望数据 JSON / 多端归属。
+
+## 4b 实现 → stage4_files.md
+### PO 层硬规范
+- 定位符元组 `(AppiumBy.ID/XPATH, "<com.example.demo.uat>:id/xxx")`——**包名一律写默认 uat**，
+  基类 `_resolve_locator` 运行时按 capabilities 的 appPackage 自动替换（SIT/UAT 切换零改动）
+- 显式等待用 WebDriverWait+EC（基类 wait，默认 10s）；**禁隐式等待混用**（叠加不可控）
+- 包名从 `driver.capabilities['appPackage']` 取，禁 PO 内写死环境包名
+- 方法只操作不断言；多端 PO 按目录分（driverApp/devices/board/inout）
+
+### 用例层硬规范
+- 中文场景文件名沿用现状（如 `司机端_勤务任务_摆渡车任务.py`）或按 profile 约定
+- allure.title 中文业务标题；步骤 allure.step
+- 断言在 test 层；teardown：释放设备锁 + driver.quit 走基类释放流程（try/except 幂等）
+
+### PR 清单
+定位符默认包名 uat / 显式等待无隐式混用 / 包名不写死 / Activity 断言 /
+多端目录正确 / PO 无断言 / teardown 释放锁 / allure 齐全
+
+## 反模式（回写积累）
+- ❌ 定位符写 SIT 包名 → ✅ 默认 uat + 运行时替换
+- ❌ sleep 硬等 → ✅ WebDriverWait+EC
+- ❌ 手动管设备占用 → ✅ 原子锁机制（base_appium）
+- ❌ 跨端复用 PO → ✅ 按端分目录
 
 ## Exit Gate 输入
-- 产出物：stage4_plan.md, stage4_files.md
-- 审查门结论建议：证据齐全则建议通过；有 UNKNOWN/CONFLICT 则列缺口。
-- 坑点候选：无新增则显式写「本阶段无新增坑点」。
-
-## 反模式
-❌ 凭想象写定位符 / 放宽断言迁就实现 / 跳过 Exit Gate。
-✅ 有证据才产出 / 每步可核验 / 五步收尾缺一不可。
+stage4_plan.md + 代码 + stage4_files.md；反模式回写检查（无新增也标注）

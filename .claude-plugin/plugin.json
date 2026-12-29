@@ -1,25 +1,7 @@
 {
   "name": "tw",
-  "description": "TapWitness（见信）— 跨宿主 UI 自动化测试工作流框架（UI automation / E2E testing）：32 个 /tw:* 命令驱动 8 阶段测试用例开发与录制驱动用例生成，每阶段带 Exit Gate 门禁与状态机校验；支持 Playwright / Appium / Airtest 域包与坑点知识库反馈，可在 Claude Code、Codex、Cursor、Gemini CLI 等 20+ agent 中运行。",
-  "version": "1.32.0",
-  "license": "AGPL-3.0",
-  "homepage": "https://github.com/penghang1223/tapwitness-ui-automation",
-  "repository": "https://github.com/penghang1223/tapwitness-ui-automation",
-  "keywords": [
-    "ui-automation",
-    "e2e-testing",
-    "test-automation",
-    "playwright",
-    "appium",
-    "airtest",
-    "agent-skills",
-    "claude-code",
-    "codex",
-    "cursor",
-    "gemini-cli",
-    "copilot",
-    "qa"
-  ],
+  "description": "TW (Test Workflow) — 可跨项目泛化的 UI 自动化测试工作流框架，内置两条独立工作流：(1) 8 阶段工作流（业务知识→数据准备→断言设计→用例开发→本地验证→端到端→开发汇报→知识反哺）；(2) 录制驱动工作流（录制→生成用例→开发用例→执行并自动修复→代码审核）。提供 34 个 /tw:* 命令（8 阶段工作流 25 个，含 /tw:auto、/tw:auto-full、/tw:continue 三种运行模式、/tw:project-init 空目录初始化测试工程、/tw:env-setup 环境体检补齐、/tw:live-check 实时验证操作/定位符、/tw:ui-test-lint 测试代码规范扫描与分级修复与 /tw:ui-test-extend 派生新场景；录制驱动工作流 9 个，含 /tw:record-feature、/tw:record-auto（--full 全自动）与独立单次录制 /tw:record）、两套状态机协议、validate 工具与各技术栈域包（playwright-python / ios-appium / android-airtest / android-appium）。在新项目运行 /tw:project-scan 自动探索并组装工作流。",
+  "version": "1.50.0",
   "author": {
     "name": "TapWitness Maintainers"
   }

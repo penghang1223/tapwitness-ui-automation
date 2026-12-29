@@ -4,47 +4,21 @@
   "mode": "manual",
   "current_stage": 1,
   "stages": {
-    "1_business": {
-      "status": "in_progress",
-      "started_at": "<ISO-8601>",
-      "human_intervention": null,
-      "intervention_note": null
-    },
-    "2_data": {
-      "status": "pending",
-      "human_intervention": null,
-      "intervention_note": null
-    },
-    "3_assertion": {
-      "status": "pending",
-      "human_intervention": null,
-      "intervention_note": null
-    },
-    "4_case": {
-      "status": "pending",
-      "human_intervention": null,
-      "intervention_note": null
-    },
-    "5_verify": {
-      "status": "pending",
-      "human_intervention": null,
-      "intervention_note": null
-    },
-    "6_e2e": {
-      "status": "pending",
-      "human_intervention": null,
-      "intervention_note": null
-    },
-    "7_report": {
-      "status": "pending",
-      "human_intervention": null,
-      "intervention_note": null
-    },
-    "8_kb_feedback": {
-      "status": "pending",
-      "human_intervention": null,
-      "intervention_note": null
-    }
+    "1_business":    { "status": "in_progress", "started_at": "<ISO-8601>", "human_intervention": null, "intervention_note": null },
+    "2_data":        { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "3_assertion":   { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "4_case":        { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "5_verify":      { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "6_e2e":         { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "7_report":      { "status": "pending", "human_intervention": null, "intervention_note": null },
+    "8_kb_feedback": { "status": "pending", "human_intervention": null, "intervention_note": null }
   },
-  "bypasses": []
+  "bypasses": [],
+  "_schema_notes": {
+    "status": "pending | in_progress | done | skipped | failed",
+    "human_intervention": "true(用户介入,须配 intervention_note) | false(AI独立) | null(未执行)",
+    "current_stage": "1-9；9=全部完成；5_verify=failed 时回拨 4",
+    "mode": "manual(默认,需手动 /tw:workflow-next) | semi-auto(/tw:auto,阶段 1/3/4/5 暂停) | full-auto(/tw:auto-full,无暂停)",
+    "protocol": "详见 tw plugin: tw/protocols/state-protocol.md"
+  }
 }

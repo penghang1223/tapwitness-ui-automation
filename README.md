@@ -1,389 +1,199 @@
-# TapWitness（见信）
+# TW Workflow —— 可跨项目泛化的 UI 自动化测试工作流框架
 
-TapWitness 是一个面向 **UI 自动化测试（UI automation / E2E testing）** 的跨宿主工作流框架：把用例开发从「凭经验写脚本」变成一条可复用、可核验的流水线。8 个阶段逐段推进，每阶段必须通过 Exit Gate 才能进入下一阶段；状态写在磁盘上，跨会话、跨宿主可恢复。技术栈差异由**域包**吸收，项目差异由 **profile** 吸收，宿主差异由 **host-protocol + registry** 吸收。
+一个 Claude Code plugin：把 UI 自动化开发做成跨项目复用的框架。内置**两条独立工作流**——
+从业务知识出发的「8 阶段工作流」，以及从人工录制出发的「录制驱动工作流」。
+命令恒定（`/tw:*`），技术栈差异由**域包**吸收，项目差异由 **profile** 吸收。
 
-以 Claude Code 插件形态发布，同时可在 Codex、Cursor、Gemini CLI、GitHub Copilot、Windsurf、Amp、Jules、goose、OpenCode 等 20+ 编码 agent 中运行。命令前缀固定为 `/tw:*`，换技术栈、换宿主都不用换命令。
+## 架构（三层）
 
-> 当前版本：**1.32.0**（以 [.claude-plugin/plugin.json](.claude-plugin/plugin.json) 为准）。
+```
+L0 流程内核（本仓库 skills/ + tw/protocols/ + tw/workflows/ + tw/tools/）
+   34 个 /tw:* 命令（8 阶段工作流 25 个 + 录制驱动工作流 9 个）+ 两套状态机协议 —— 换项目换栈都不变
+L1 域包（tw/packs/<技术栈>/）
+   每技术栈一本"8 阶段作业手册 + 坑点库" —— 换栈换域包
+L2 项目适配层（各项目 .claude/project_profile.md + profiles/<子系统>.md）
+   目录/命令/数据层/知识库/坑点表 —— 换项目换 profile（多子系统仓库每子系统一份）
+```
 
-## Quickstart
+## 已支持的技术栈
 
-给你的编码 agent 装上 TapWitness：[Claude Code](#claude-code) · [Codex CLI](#codex-cli) · [Cursor](#cursor) · [Gemini CLI](#gemini-cli) · [GitHub Copilot](#github-copilot) · [Windsurf](#windsurf) · [Amp](#amp) · [Jules](#jules) · [goose](#goose) · [OpenCode](#opencode) · [其他 agent](#其他-agent)
+| 域包 | 状态 | 录制驱动工作流 |
+|---|---|---|
+| playwright-python | ✅ v1.12.1 实战验证（示例项目 多 feature 走完 8 阶段） | ✅ 已实现（5 阶段齐全） |
+| ios-appium | ✅ v1.6.0（自 mobile-demo 13 个 skill 重构；项目切换待授权） | ⏳ 未实现（`/tw:record-feature` 会明确拒绝） |
+| android-airtest | ✅ v1.4.0（自 base_page_app + demo_mobile 提炼；待真实需求启用） | ⏳ 未实现 |
+| android-appium | ✅ v1.4.0（自 demo_web 分支提炼：UiAutomator2 + 包名运行时替换 + 原子设备锁并发） | ⏳ 未实现 |
 
-所有宿主读同一个入口：[AGENTS.md](AGENTS.md)。完整宿主矩阵与技能目录见 [docs/hosts.md](docs/hosts.md)。
+> 录制驱动工作流的适用范围由 `tw/workflows/record-driven/workflow.yaml` 的 `applies_to_packs` 声明
+> （与域包 pack.yaml `auxiliary.record` 能力声明由校验器 W3R 双向对账），目前仅 `playwright-python`。
 
-## How it works
-
-1. **接入项目** —— `/tw:project-scan` 扫描技术栈，生成 `.claude/project_profile.md`、状态目录和 `AGENTS.md` / `CLAUDE.md` 的 TW 接入章节。
-2. **建立 feature** —— `/tw:new-feature login` 初始化 8 阶段状态机、`.current` 和看板。
-3. **逐阶段推进** —— 每个阶段 skill 只做五步：Gate Check → 解析 profile → 加载域包 → 执行阶段指令 → Exit Gate。
-4. **门禁推进** —— 产物齐备且校验器 0 ERROR 才允许进入下一阶段；只有 Exit Gate 能写状态文件。
-5. **跨会话恢复** —— `state.json` 与 `.current` 是唯一真相源，换会话、换机器、换宿主都能接着跑。
-6. **录制驱动** —— 已能手工跑通一条流程时，录一次即可派生整套用例。
-
-框架内容是 Markdown 指令 + YAML/JSON 契约 + Python 校验器，没有构建步骤、没有服务、没有数据库。宿主只负责加载入口和执行 shell，流程语义不依赖某个模型或某个 IDE。
-
-## 快速开始
-
-Claude Code：
+## 安装（每台机器一次）
 
 ```bash
-claude plugin marketplace add penghang1223/tapwitness-ui-automation
+claude plugin marketplace add https://github.com/penghang1223/tapwitness-ui-automation.git
 claude plugin install tw@tw-marketplace
 ```
 
-新开会话后 `/tw:` 下应可见 32 个命令。第一次接入项目，最小可跑示例：
+详见 [docs/install.md](docs/install.md)。**同事使用教程（在哪用/怎么用/FAQ）：[docs/使用教程.md](docs/使用教程.md)**。
 
-```text
-/tw:project-scan          # 扫描项目，生成 profile 与脚手架
-/tw:new-feature login     # 建立 8 阶段工作流
-/tw:business-context      # 阶段 1：业务知识与三道门
-/tw:workflow-next         # 按 Exit Gate 推进到下一阶段
+## 使用教程（完整流程）
+
+### 第 0 步：项目接入（每项目一次）
+
+> **前置：项目根要有 `CLAUDE.md`。** `/tw:project-scan` 最后会把「TW 工作流章节」写进项目根
+> CLAUDE.md——那是**跨会话的说明书**，新会话靠它知道本项目已接入 TW、下一步该敲哪条命令。
+> **项目还没有 CLAUDE.md 的话，请先跑一次 `/init` 生成**：扫描不会替你新建这个文件，
+> 缺了它这一章节无处追加（profile 与 `.claude/workflows/` 照常生成、命令照常能用，
+> 只是每个新会话都得靠人记着命令，插件效率会明显打折）。
+
+> **空目录（还没有测试工程）**：先跑 `/tw:project-init` 创建 Playwright + Python 测试骨架。
+> 它只接受不存在或仅含 `.git` 的目录，已有文件时停止、不覆盖；按生成的 README 安装依赖并
+> 设置 `TW_BASE_URL`，再执行 `/tw:project-scan`。移动端初始化模板尚未提供。
+
+在 Claude Code 会话里说"接手这个项目"或直接运行：
+
+```
+/tw:project-init        空目录先建测试工程骨架（Playwright+Python；已有文件时停止，不覆盖）
+/tw:project-scan        检测技术栈 → 匹配域包 → 生成 profile + 脚手架（含环境健康快检）
+/tw:env-setup           快检有缺失时：按域包体检清单逐项补齐（依赖/浏览器内核或模拟器/
+                        pytest.ini/conftest 钩子/目录/MCP 等；playwright E1–E8、iOS E1–E11），
+                        回写 profile
 ```
 
-其他 agent 见下方逐宿主安装；完整教程见 [docs/使用教程.md](docs/使用教程.md)。
+多子系统仓库：`/tw:project-scan <子系统名>` 逐个接入，各持一份 profile；
+重扫走增量合并，坑点表/项目约定/项目现状偏差/人工确认字段默认保留。
 
-## Installation
+**新项目（greenfield）与差代码**（两块都容易漂）：
+- 新项目无存量样本 → 「项目约定」留空，阶段 4 按**域包默认风格基线**写代码
+  （四个域包均有 §0：playwright-python / ios-appium 在 `references/page_object_guide.md`，
+  android-appium / android-airtest 在 `references/app_page_guide.md`；九项默认值），并在
+  `stage4_plan.md` 里逐条标「默认（§0）」。首个 feature 完成后**由阶段 8 回填**
+  「项目约定」并摘掉 `greenfield` 标记——回填前 `validate_workflow.py --profile` 会持续报
+  `[greenfield]` warning（预期；**处置方式是回填，不是删标记**）。
+- 扫描的**质量过滤**：存量写法若违反域包硬规则或 L0 协议，**只进「项目现状偏差」
+  （新代码不沿用）**，不进「项目约定」——即使多数存量文件都这么写也不升格。风格优先级是
+  三档：**域包硬规则 + L0 协议 > profile「项目约定」（只管可变点）> 域包默认基线**。
 
-安装方式因宿主而异。同时使用多个宿主时，每个宿主单独安装一次；它们共享同一份 `skills/` 与 `tw/`，不需要复制框架逻辑。
+### 8 阶段工作流（从业务知识出发）
 
-先克隆仓库：
-
-```bash
-git clone https://github.com/penghang1223/tapwitness-ui-automation.git
-cd tapwitness-ui-automation
+```
+/tw:new-feature <name> 初始化（建 state.json + dashboard 登记，单指针不并行）
 ```
 
-### Claude Code
+| 阶段 | 命令 | 做什么 | 门 / 关键纪律 |
+|---|---|---|---|
+| 1 业务知识 | `/tw:business-context` | **先确认召回来源与范围**（第 0 步：KB 地址/存量代码/额外材料 + 被测模块范围）→ KB 召回 + 页面流程梳理（含异常分支）→ **召回完整性检查**（已确认/UNKNOWN/CONFLICT）→ **用例派生**（full 正向+边界+负面 / single 只出主流程） | **强制前置确认门 + 强制用例审核门**（AI 提议，用户逐条 keep/merge/delete）；无依据不生成，UNKNOWN 不猜 |
+| 2 数据准备 | `/tw:ui-test-data` | 定数据方案并**实测可见** | 复用 > 造数 > DB 直插 > 常量；DB 直插须确认 |
+| 3 断言设计 | `/tw:ui-test-assertion` | **三维分类**（验证层次 × 严重级别 × 执行强度）+ **两层覆盖**（操作类型 + 交互形态）+ **验证目标决定路由**（关键结果 UI+DB 并举）+ 等待与断言分离 | **强制审查门①**；断言 JSON 13 字段（id/case_id/route/severity/assertion_type/timeout_ms/wait_condition…）；impl 只写验证语义，selector 标「待阶段 4 DOM 核实」 |
+| 4 用例开发 | `/tw:ui-test-case` | **4-pre 分级采集 DOM**（缓存/存量 PO 命中→免采；断言密集的新页面→MCP 自动导航/脚本主动采集写入 page_cache；其余→延后标注）→ **4a-0 DOM 冲突对照**（逐条核实；impl 与 **route** 双轨修订，`route_provisional` 可改路由）→ plan → 编码 | **强制审查门②（plan）**；每个定位符标来源，缺页不许猜着写；**「测试方法→PO 方法调用表」每行只能是 PO 方法**；4b 收尾跑 PO 边界机械自检（`check_code_boundary.py`，error 未清零不进阶段 5）；stage3 断言全部实现才能进阶段 5 |
+| 5 本地验证 | `/tw:verify` | 首跑 → 失败走探查-修复循环（抓现场 → **按断言三维字段自动归因**：超时→脚本/环境，值不对→产品缺陷，C 类→仅告警 → **按需采集单页 DOM**（写回 page_cache）→ 修 → 重跑） | ≤7 轮，用尽回拨阶段 4；禁放宽断言迁就实现；**全绿后复检 PO 边界**（循环内改过的文件） |
+| 6 端到端 | `/tw:ui-test-e2e` | 全量/套件回归 + Allure 报告 + flaky quarantine 四步 | 可 bypass（reason 必填） |
+| 7 开发汇报 | `/tw:report` | 完成/覆盖/坑/待确认 4 项 + 人工介入点汇总 | — |
+| 8 知识反哺 | `/tw:wiki-feedback` | 业务知识写回 KB（auto/manual/off），闭环回阶段 1 | 完成后强制提示提交 tw_feedback 队列 |
 
-```bash
-claude plugin marketplace add penghang1223/tapwitness-ui-automation
-claude plugin install tw@tw-marketplace
+每阶段出口过 **Exit Gate 五步**：写产出物 → 审查门 → 更新 state → 坑点三层路由（项目层 profile / 域层 feedback 队列 / 业务层 KB）→ 刷新 dashboard + validate。
+
+单栈 Web 和混合仓的 Web 端可选[隔离执行层试点](docs/runtime-pilot.md)，支持审批恢复、失败重验与 pytest 回执。新建试点按[逐行执行证据](docs/runtime-evidence.md)校验参数节点、断言和写入清理。四个域包均可解析配置，移动端执行和未传 `--pilot` 的命令继续使用原任务目录。
+
+推进方式：
+
+```
+/tw:workflow-next       手动逐阶段（审查门暂停）
+/tw:auto                半自动连跑（阶段 1 召回范围补确认 + 阶段 3/4/5 出口暂停审查）
+/tw:auto-full           全自动（阶段 5 未通过时停止，复测通过后再回归）
+/tw:continue            中断后按原模式恢复
+/tw:workflow-status     看进度          /tw:workflow-bypass  跳阶段（留痕）
+/tw:ui-test-diagnosis   失败深度诊断    /tw:dump-page        抓页面（批量自动导航 + 单页按需模式）
+/tw:live-check          附着已打开的应用实时验证一步操作/定位符（免工作流；当前 ios-appium 提供实现）
+/tw:ui-test-extend      基于已有用例派生新场景（只差数据 → parametrize；逻辑不同 → 新建用例）
+/tw:ui-test-lint        测试代码规范扫描与分级修复（先 boundary 后 style；存量补扫；不阻塞工作流）
+/tw:feedback            把踩的坑反哺进域包（全员受益）
 ```
 
-本地开发可用目录市场：`claude plugin marketplace add <本仓库路径>`。
+### 录制驱动工作流（从人工录制出发，仅 playwright-python）
 
-### Codex CLI
+前提：**先在被测系统手工跑通一条正向主流程**。
 
-Codex 读取项目根目录的 `AGENTS.md`，并按自身约定发现技能。发布到 OpenAI 插件市场后可在 `/plugins` 中搜索 TapWitness；当前可直接使用仓库内清单：
-
-```bash
-python3 tw/tools/install_host.py --host codex
+```
+/tw:record-feature <name>  初始化（独立状态目录 .claude/record-workflows/）
+/tw:record-capture         阶段1 录制一条正向主流程（codegen + 后处理 + 登录复用 + 1e 操作序列人工核对）
+/tw:record-casegen         阶段2 拆解场景 → 三路依据（KB>DOM>查重）派生用例集
+                           → 每条用例制定数据准备/清理计划（data_plan）【强制门】
+                           └ --single：只输出录制的这一条用例（不派生，仍走阶段 3-5 开发/执行/审核）
+/tw:record-dev             阶段3 开发（3a plan 暂停确认；定位符证据三元组禁猜 + steps→方法覆盖表）
+/tw:record-run             阶段4 执行并修复（≤7 轮，用尽回拨阶段 3）
+/tw:record-review          阶段5 独立子代理审核跑通后的最终代码（五类检查，逐条对账断言）【强制门】通过即完成
+/tw:record-auto <name> [--single]  半自动跑完 5 阶段（1e 操作序列核对/阶段2出口/3a/阶段5出口四处暂停审查）
+/tw:record-auto <name> --full      全自动跑完 5 阶段     /tw:record-status  看进度
 ```
 
-然后在宿主项目里运行 `/tw:project-scan`（或 `gen_host_entry.py`）生成 `AGENTS.md`。
+**全自动模式（`--full`）**：四个审查门不暂停、直接按结论推进（每门在阶段条目记 `review_needed=true`
+留痕，**不写 `bypasses`**——该数组只记阶段级跳过）；
+阶段 5 有阻塞项自动回拨阶段 3 修（≤2 轮，重走开发→执行→审核整轮）；独立子代理审核照常执行（跳过的只是"人看结论"）。
+**安全阀不许跳过**（触发即停下报告，不自动继续）：阶段 2 依据降级（`evidence.degraded`）、
+阶段 4 归因为环境/真实 bug、validator 报 ERROR、修复轮次超限。
+**物理限制**：全自动不包含"录制"动作本身——阶段 1 的 codegen 需要人在浏览器里把正向主流程
+操作出来；实际节奏 = 手工跑通流程 → `--full` 启动 → 阶段 1 人工录一遍 → 之后 2-5 全程自动。
+首次使用建议先跑半自动，确认三个门的产物质量后再上 `--full`。
 
-### Cursor
+核心纪律：阶段 2 边界/负面用例**必须有真实依据**，三路皆空显式降级为只出正向变体——不凭空编造边界值；**每条用例必须有 `data_plan`（数据来源 + 前置清理 + 后置清理），禁止依赖录制残留数据**；阶段 5 断言覆盖对 `stage2_cases.json` **逐条对账**（含 ②.5 数据准备/清理），过度设计类建议永不判阻塞；**阶段 3c 与阶段 5 都跑 PO 边界机械校验**（`tools/check_code_boundary.py`）——测试方法体内不得出现页面句柄/定位符/内联 JS（error），新写 PO 不暴露 `page`、PO 内 JS 须就近注明理由（warning；存量基类已公开 `self.page` 的项目不强制重构，把现状记进 profile「项目现状偏差」），清单 1.11~1.13 判阻塞；录制产物天生是"用例层穿透"形态，提取骨架时必须把 locator 整体搬进 PO。
 
-Cursor 读取 `AGENTS.md`，插件清单位于 `.cursor-plugin/plugin.json`。把仓库克隆到本机，在宿主项目根目录生成入口即可：
+**`/tw:record`（独立工具）与工作流的关系**：只覆盖阶段 1 的录制+后处理（同一份执行权威 `tools/record.md`），不进状态机、不派生用例；其 `--with-assertion` 产物是**推断级建议**（未经依据核实），正式用例请走 `/tw:record-feature` 阶段 2。
 
-```bash
-python3 tw/tools/gen_host_entry.py <项目根> --targets agents
-```
+## 两条工作流怎么选
 
-### Gemini CLI
-
-```bash
-gemini extensions install https://github.com/penghang1223/tapwitness-ui-automation
-```
-
-或在克隆后安装技能链接：
-
-```bash
-python3 tw/tools/install_host.py --host gemini
-```
-
-Gemini 通过 `gemini-extension.json` 加载 `GEMINI.md`，后者引用 `AGENTS.md`。
-
-### GitHub Copilot
-
-Copilot 读取 `.github/copilot-instructions.md` 与 `AGENTS.md`：
-
-```bash
-python3 tw/tools/gen_host_entry.py <项目根> --targets agents,copilot
-```
-
-需要技能目录时：`python3 tw/tools/install_host.py --host copilot`。
-
-### Windsurf
-
-Windsurf 读取 `AGENTS.md`；需要独立规则文件时：
-
-```bash
-python3 tw/tools/gen_host_entry.py <项目根> --targets agents,windsurf
-```
-
-### Amp
-
-Amp 读取 `AGENTS.md`，支持 Agent Skills。克隆仓库后在宿主项目根目录生成 `AGENTS.md`：
-
-```bash
-python3 tw/tools/gen_host_entry.py <项目根> --targets agents
-```
-
-### Jules
-
-Jules 读取 `AGENTS.md`。同上，生成入口文件即可；没有稳定的技能目录约定，按文件执行：
-
-```bash
-python3 tw/tools/gen_host_entry.py <项目根> --targets agents
-```
-
-### goose
-
-goose 读取 `AGENTS.md`，支持 Agent Skills：
-
-```bash
-python3 tw/tools/install_host.py --host goose
-python3 tw/tools/gen_host_entry.py <项目根> --targets agents
-```
-
-### OpenCode
-
-OpenCode 读取 `AGENTS.md`，支持 Agent Skills：
-
-```bash
-python3 tw/tools/install_host.py --host opencode
-python3 tw/tools/gen_host_entry.py <项目根> --targets agents
-```
-
-### 其他 agent
-
-查看所有登记了技能目录的宿主：
-
-```bash
-python3 tw/tools/install_host.py --list
-```
-
-按宿主 id 安装，例如 Qoder、Trae、Qwen、CodeBuddy、Tabnine、OpenHands、Pi、Mistral Vibe、Hermes、OpenClaw、Kiro：
-
-```bash
-python3 tw/tools/install_host.py --host qoder,trae,qwen,codebuddy
-```
-
-没有斜杠命令的宿主，把 `/tw:<name>` 解析为读取 `<插件根>/skills/<name>/SKILL.md` 并严格按步骤执行。宿主矩阵（支持级别、入口、技能目录、插件清单）见 [docs/hosts.md](docs/hosts.md)。
-
-### 宿主项目接入
-
-无论用哪个宿主，项目接入都只需一次：
-
-```text
-/tw:project-scan
-```
-
-它会写 `AGENTS.md` 与 `CLAUDE.md` 的 TW 标记区间；已有手写内容保留，重复扫描只替换标记区间。也可以手工执行：
-
-```bash
-python3 tw/tools/gen_host_entry.py <项目根>
-python3 tw/tools/gen_host_entry.py <项目根> --check
-```
-
-## 从零创建测试工程
-
-如果项目里还没有测试工程，先用 `/tw:project-init` 建骨架，再接入工作流。它只接受**不存在或仅含 `.git` 的空目录**；已有文件时停止，不覆盖、不清空。
-
-```text
-/tw:project-init
-```
-
-命令会确认目标目录和技术栈，然后调用：
-
-```bash
-python3 "<插件根>/tw/tools/init_project.py" --target "<目标目录>" --pack playwright-python
-```
-
-生成内容：
-
-| 文件 | 内容 |
-|---|---|
-| `README.md` | 安装依赖、配置 `TW_BASE_URL`、运行冒烟测试的步骤 |
-| `requirements.txt` | `playwright` |
-| `tests/test_smoke.py` | 打开被测地址并断言主页可见；未配置地址时明确跳过 |
-| `pages/__init__.py` | 页面对象包占位 |
-| `CLAUDE.md` / `AGENTS.md` | 项目说明与 TW 接入占位 |
-| `.gitignore` | `.venv/`、`page_cache/`、`screenshots/`、`storage_state.json`、`.current` |
-
-初始化后按顺序执行：
-
-1. 按生成的 README 创建虚拟环境，安装 Playwright 与 Chromium。
-2. 设置 `TW_BASE_URL` 为有权访问的被测地址，运行 `python -m unittest discover -s tests -v`。
-3. 在该工程内执行 `/tw:project-scan`，再执行 `/tw:new-feature <功能名>`。
-
-限制：当前只有 Playwright + Python 模板；iOS Appium、Android Appium、Airtest 尚无经过验证的初始化模板。`project-init` 不会安装依赖、不会创建业务应用，也不会把"未配置地址导致跳过"报告为验证通过。
-
-## The Basic Workflow
-
-1. **project-scan** —— 识别技术栈、生成 profile 与状态目录，确认域包。
-2. **new-feature** —— 建立 8 阶段 feature，初始化 `state.json`、`.current`、看板。
-3. **business-context** —— 阶段 1：业务知识召回。前置确认门 → 召回 → 实质缺口门 → 用例派生 → 用例审核门。
-4. **ui-test-data** —— 阶段 2：测试数据构造，验证数据在被测端可见。
-5. **ui-test-assertion** —— 阶段 3：断言设计，三维分类、两层覆盖与路由。
-6. **ui-test-case** —— 阶段 4：4-0 查重 → 4-pre 分级采集 DOM → 4a-0 冲突对照 → plan 审查 → 编码。
-7. **verify** —— 阶段 5：本地验证，失败优先读现场，按断言字段归因，≤7 轮探查修复。
-8. **ui-test-e2e** —— 阶段 6：端到端 / 全量回归，flaky quarantine 四步。
-9. **report** —— 阶段 7：开发汇报、覆盖率与待确认项。
-10. **wiki-feedback** —— 阶段 8：知识反哺，坑点按三层路由写回。
-
-每阶段结束走 **Exit Gate**：①写产出物 ②审查门 ③更新状态 ④坑点三层路由 ⑤刷新看板并跑校验器。状态只由 Gate 写入，其他命令不写状态。
-
-按需要选择推进方式：
-
-```text
-/tw:auto login                # 半自动：阶段 1/3/4/5 出口暂停，展示 [Enter]/[edit]/[skip]/[exit]
-/tw:auto-full login           # 全自动：无暂停；校验器 ERROR 或 7 轮用尽即停止报告
-/tw:continue                  # 按 state.mode 从暂停点恢复，不重跑已完成阶段
-/tw:workflow-status           # 只读查看阶段状态、完成度、待确认项与下一个命令
-/tw:workflow-bypass 3 "理由"  # 跳过阶段 2（跳过的是目标阶段 -1），写 bypasses 留痕
-```
-
-## The Record-driven Workflow
-
-已能手工跑通一条流程时，用录制驱动派生整套用例：
-
-```text
-/tw:record-feature login      # 建录制 feature 与 record_state.json
-/tw:record-capture            # 阶段 1：录制主流程（1e 人工核对录制结果）
-/tw:record-casegen --single   # 阶段 2：拆解录制、派生用例
-/tw:record-dev                # 阶段 3：写用例代码（3a plan）
-/tw:record-run                # 阶段 4：执行并修复（最多 7 轮）
-/tw:record-review             # 阶段 5：独立审核与用例对账
-```
-
-```text
-/tw:record-auto login         # 半自动：在 1e / 2 / 3a / 5 暂停等你确认
-/tw:record-auto login --full  # 全自动：证据 degraded、环境/真实 bug、校验器 ERROR 即停
-/tw:record-status             # 查看录制进度
-```
-
-两条工作流刻意零耦合：各自独立的协议、状态目录、看板、生成器与校验器。`/tw:record` 是独立录制工具，不进状态机。
-
-## What's Inside
-
-### 命令（32）
-
-#### 8 阶段工作流（22）
-
-| 命令 | 作用 |
-|---|---|
-| `/tw:new-feature` | 新建 8 阶段 feature，初始化 `state.json`、`.current` 与看板 |
-| `/tw:business-context` | 阶段 1：业务知识召回，前置确认门 / 实质缺口门 / 用例审核门 |
-| `/tw:ui-test-data` | 阶段 2：测试数据构造，验证数据在被测端可见 |
-| `/tw:ui-test-assertion` | 阶段 3：断言设计，三维分类、两层覆盖与路由 |
-| `/tw:ui-test-case` | 阶段 4：用例开发，DOM 分级采集、冲突对照、plan 审查与编码 |
-| `/tw:verify` | 阶段 5：本地验证，失败归因与 ≤7 轮探查修复 |
-| `/tw:ui-test-e2e` | 阶段 6：端到端 / 全量回归，flaky quarantine 四步 |
-| `/tw:report` | 阶段 7：开发汇报、覆盖率与待确认项 |
-| `/tw:wiki-feedback` | 阶段 8：知识反哺，坑点按三层路由写回 |
-| `/tw:workflow-status` | 只读查看 8 阶段进度、完成度与下一个命令 |
-| `/tw:workflow-next` | 按 `current_stage` 推进到下一阶段命令 |
-| `/tw:workflow-bypass` | 按 `target_stage-1` 跳过一个阶段并写 `bypasses` |
-| `/tw:auto` | 半自动推进，阶段 1/3/4/5 出口暂停 |
-| `/tw:auto-full` | 全自动推进，无暂停；校验器 ERROR 或轮次用尽即停 |
-| `/tw:continue` | 按 `state.mode` 从暂停点恢复，不重跑已完成阶段 |
-| `/tw:project-scan` | 接入现有项目：扫描技术栈，生成 profile 与脚手架 |
-| `/tw:env-setup` | 检查并补齐运行环境（依赖、conftest、驱动） |
-| `/tw:feedback` | 预览并提交域层坑点到框架仓库 Issue |
-| `/tw:dump-page` | 抓取 DOM / 截图 / a11y 树到 `page_cache/` |
-| `/tw:ui-test-diagnosis` | 失败五分类诊断与归因 |
-| `/tw:setup-mcp` | 配置移动端设备 MCP |
-| `/tw:ui-test-extend` | 基于已开发完成的用例派生新场景 |
-
-#### 录制驱动工作流（9）
-
-| 命令 | 作用 |
-|---|---|
-| `/tw:record-feature` | 新建录制 feature 与 `record_state.json` |
-| `/tw:record-capture` | 阶段 1：录制主流程（1e 人工核对录制结果） |
-| `/tw:record-casegen` | 阶段 2：拆解录制、派生用例 |
-| `/tw:record-dev` | 阶段 3：写用例代码（3a plan） |
-| `/tw:record-run` | 阶段 4：执行并修复（最多 7 轮） |
-| `/tw:record-review` | 阶段 5：独立审核与用例逐条对账 |
-| `/tw:record-auto` | 录制工作流半自动 / 全自动推进 |
-| `/tw:record-status` | 只读查看录制进度 |
-| `/tw:record` | 单次录制代码骨架，不进状态机 |
-
-#### 工程初始化（1）
-
-| 命令 | 作用 |
-|---|---|
-| `/tw:project-init` | 从空目录创建 Playwright + Python 测试骨架，再交给 `project-scan` |
-
-### 域包
-
-| 域包 | version | 录制 |
+| | 8 阶段工作流 | 录制驱动工作流 |
 |---|---|---|
-| playwright-python | 1.10.0 | 支持 |
-| ios-appium | 1.3.0 | 未实现 |
-| android-appium | 1.3.0 | 未实现 |
-| android-airtest | 1.3.0 | 未实现 |
+| 起点 | 业务知识召回（读 KB + 页面） | 人工录制一条真实流程 |
+| 适用 | 复杂业务规则、需要先理解领域 | 流程已能手跑通，想快速拿到用例集 |
+| 定位符 | 阶段 4 **分级采集**真实 DOM（缓存/存量 PO 免采、断言密集页主动采集），缺的由阶段 5 按需采集补齐，逐个标来源 | 天然来自 codegen 真实 DOM，最稳 |
+| 用例扩展 | 阶段 1 用例派生（full/single，强制人工审核）→ 阶段 3 断言设计 → 阶段 4 开发 | 阶段 2 从一条录制派生正向/边界/负面，并为每条用例制定数据准备/清理计划 |
+| 代码审核 | 审"写码前的 plan"（含 DOM 冲突修订表） | 审**跑通后的最终代码**（独立子代理，五类检查，工作流终点门） |
+| 命令 | `/tw:new-feature` … | `/tw:record-feature` … |
+| 状态目录 | `.claude/workflows/` | `.claude/record-workflows/` |
 
-上表中的版本和能力声明表示已注册的指令资产，并不代表已在真实设备上完成端到端验收。Playwright 提供[本地登录示例](examples/demo-web/README.md)；移动端域包仍需使用真实应用与设备验证。运行 `python3 tw/tools/validate_content.py --check-content` 可查看内容缺口。
+两者**完全独立**：独立状态机、独立状态目录、独立看板，可并行使用互不干扰
+（录制工作流不修改 L0 任何文件，现有 8 阶段工具链不会扫描到它）。
 
-### 状态与门禁
+## 仓库结构
 
-| | 8 阶段 | 录制驱动 |
-|---|---|---|
-| 入口 | `/tw:new-feature` | `/tw:record-feature` |
-| 阶段 | 8（`current_stage` 1–9） | 5（`current_stage` 1–6） |
-| 状态 | `.claude/workflows/<feature>/state.json` | `.claude/record-workflows/<feature>/record_state.json` |
-| 协议 | `tw/protocols/` | `tw/workflows/record-driven/protocols/` |
-| 生成器 / 校验器 | `tw/tools/` | `tw/workflows/record-driven/tools/` |
-
-状态文件是唯一真相源。`.claude/workflows/` 与 `.claude/record-workflows/` 是冻结路径，所有宿主共用，不因宿主改名。
-
-### 跨宿主适配
-
-`tw/hosts/registry.yaml` 登记 34 个宿主；`gen_host_adapters.py` 生成 `AGENTS.md`、`GEMINI.md`、`.codex-plugin/plugin.json`、`.cursor-plugin/plugin.json`、`gemini-extension.json` 和 `docs/hosts.md`。宿主项目侧由 `gen_host_entry.py` 双写 `AGENTS.md` 与 `CLAUDE.md`；`install_host.py` 负责把技能链接到宿主目录并补 `../tw` 根链接。`validate_hosts.py` 校验注册表、入口、清单和技能宿主中立性。
-
-```bash
-python3 tw/tools/gen_host_adapters.py --check
-python3 tw/tools/validate_hosts.py --strict
-python3 tw/tools/install_host.py --host codex --check
+```
+.claude-plugin/    plugin + marketplace manifest
+skills/            34 个命令 skill（8 阶段 25 + 录制驱动 9；分发器薄壳，统一模板生成）
+tw/protocols/      8 阶段工作流协议（state/gate/stage-registry/dump-artifact/test-style/source-evidence）
+tw/workflows/      录制驱动工作流定义（record-driven：workflow.yaml + 协议 + 模板 + 校验器）
+tw/tools/          validate_workflow.py / gen_handoff.py / gen_dispatchers.py / check_test_style.py
+tw/templates/      state.json / profile / pack 模板
+tw/packs/          域包（playwright-python ...）；域包内 workflows/record-driven/ 放其录制工作流做法
+baselines/         iOS 存量校验基线（迁移安全锚点）
+docs/              安装与使用文档
 ```
 
-### 辅助命令
+## 开发约定（贡献者）
 
-| 场景 | 命令 |
-|---|---|
-| 抓取页面证据 | `/tw:dump-page` |
-| 失败归因诊断 | `/tw:ui-test-diagnosis` |
-| 派生新场景 | `/tw:ui-test-extend` |
-| 提交域层坑点 | `/tw:feedback` |
-| 运行环境体检 | `/tw:env-setup` |
-| 移动端 MCP 配置 | `/tw:setup-mcp` |
-
-## Philosophy
-
-- **证据优先** —— 没依据不生成用例，没真实 DOM 不写定位符，没跑过不说通过。
-- **门禁优先** —— 能用校验器表达的规则就写成校验器，而不是写在文档里靠自觉。
-- **磁盘状态是唯一真相源** —— 不依赖对话记忆，跨会话、跨宿主可恢复。
-- **单一真源 + 薄适配** —— 命令、协议、域包只有一份；宿主差异只存在于注册表和生成器。
-- **两条工作流，零耦合** —— 8 阶段与录制驱动各自独立，禁止合并或抽象成统一状态机。
-
-## Updating
-
-- Claude Code：`claude plugin update tw@tw-marketplace`，重开会话生效。
-- 其他宿主：`git pull` 后重新运行 `install_host.py`；生成文件用 `gen_host_adapters.py --check` 检查漂移。
-- 宿主项目：重新执行 `/tw:project-scan` 或 `gen_host_entry.py`，只替换 TW 标记区间，手写内容保留。
-
-## Contributing
-
-1. Fork 仓库并切到 `dev` 分支（或从 `main` 拉工作分支）。
-2. 改生成的分发器 = 改生成器的 `STAGES` / 模板，然后重新生成；`--check` 必须 PASS。
-3. 改宿主适配 = 改 `tw/hosts/registry.yaml` 或 `gen_host_adapters.py`，然后重新生成；`validate_hosts.py --strict` 必须 0 ERROR。
-4. 提交前跑完整验收：`python3 tests/run_acceptance.py --official`。
-5. 提交 PR，说明改动的宿主、协议和验收结果。
-
-开发约定见 [CLAUDE.md](CLAUDE.md)；协议与契约以 `tw/protocols/` 和 `tw/packs/*/pack.yaml` 为准。
-
-## Feedback
-
-在宿主项目执行 `/tw:feedback`，坑点先写入 `.claude/tw_feedback.md`。命令会预览目标仓库和正文，用户确认后经 `gh issue create` 提交。脚本会遮蔽常见敏感格式，自由文本仍须在预览时检查。
-
-- 前置：本机安装并登录 GitHub CLI（`gh auth login`）。
-- 未装 `gh` 或未登录时，反馈保留在本地队列，脚本打印预填链接。
-- 也可直接手动新建：[反馈表单](https://github.com/penghang1223/tapwitness-ui-automation/issues/new?template=tw-feedback.yml)。
-
-## License
-
-[AGPL-3.0](LICENSE) © 2026 TapWitness Maintainers。修改本框架并通过网络提供服务时，需按 §13 向使用者提供对应源码。
+- 阶段分发器由生成器统一模板生成，改完跑 `--check` 防漂移：
+  - 8 阶段：`python tw/tools/gen_dispatchers.py --check`
+  - 录制驱动：`python tw/workflows/record-driven/tools/gen_record_dispatchers.py --check`
+- 域包改动后跑 `validate_workflow.py --check-pack` 自检（C1/C2/C5 + C2R 反向声明校验：
+  stages/references/tools 下存在的 .md 必须已声明）；`auxiliary` 能力键是 skills 与域包
+  的门控契约——skills 按键存在性决定可用性，不硬编码域包白名单
+- 域包内**可执行工具**（`auxiliary` 中指向 `.py` 的键，如 playwright-python 的
+  `code-boundary`）改动后必须跑其 fixture 自测：
+  `python -I tw/packs/playwright-python/tools/check_code_boundary_selftest.py`
+  ——脚本类纪律要 fixture 实证，不能只写在文档里
+- L0 规范扫描器改动后跑 fixture 自测：
+  `python -I tw/tools/check_test_style_selftest.py`（T1–T19；规则码见
+  `tw/protocols/test-style-protocol.md`）
+- L0 校验器改动后同样跑 fixture 自测：
+  `python -I tw/tools/validate_workflow_selftest.py`
+  （当前覆盖 greenfield 约定回填闭环：约定为空报 warning / 已回填不报 / 非 greenfield 不追责 /
+  多子系统指名子系统 / `--strict` 升级为失败）
+- profile 模板 / 域包 / skill 改动后跑 `validate_workflow.py --check-profile-contract`
+  （字段契约：消费方引用的 `run.*`/`paths.*`/`kb.*` 等必须在模板 frontmatter 有定义，
+  防 base_url/test_cases 类"消费方存在而模板未定义"漂移；定义未消费仅提示预留）
+- 录制工作流定义改动后跑 `validate_record_workflow.py --check-workflow` 自检
+- 域包文件禁止写 state.json/.current/dashboard（约束 C3，状态推进归 Exit Gate）——
+  录制工作流同样：禁止写 record_state.json/.current/dashboard
+- 坑点按三层路由：项目层→profile / 域层→项目待提交队列（`/tw:feedback` 提交后合入 pack）/ 业务层→KB
+- **新增/修改录制工作流时不得触碰 L0**（`tw/protocols/*`、`tw/tools/*`、`tw/templates/_template/*`）
+  与现有 8 阶段 skill——两条工作流刻意保持零耦合

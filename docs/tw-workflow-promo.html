@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TW Workflow — 把 UI 自动化用例交给 AI 按流程写完</title>
+<meta name="description" content="TW Workflow 是一个 Claude Code 插件：把业务理解、数据准备、断言设计、用例开发、验证与回归固化成 8 个阶段，AI 逐阶段推进，你只在关键审查门拍板。">
+<style>
+  :root{
+    --ink:#171a1d;
+    --ink-2:#3f4a57;
+    --muted:#5b6675;
+    --faint:#8a94a3;
+    --line:#e6ebf1;
+    --line-soft:#eef2f6;
+    --surface:#f6f8fa;
+    --white:#ffffff;
+    --blue:#0070e0;
+    --blue-deep:#0057b8;
+    --blue-bright:#0089ff;
+    --blue-tint:#eef7ff;
+    --blue-line:#cfe6ff;
+    --green:#00a844;
+    --green-ink:#067a34;
+    --green-tint:#e9f9ef;
+    --amber:#b45309;
+    --amber-tint:#fff4e0;
+    --orange:#c2410c;
+    --orange-tint:#fff6f2;
+    --radius:14px;
+    --shadow-card:0 18px 50px -32px rgba(13,42,74,.35);
+    --font:'HarmonyOS Sans SC','MiSans','PingFang SC','Microsoft YaHei',system-ui,-apple-system,'Segoe UI',sans-serif;
+    --mono:'JetBrains Mono','Cascadia Code','SFMono-Regular',Consolas,ui-monospace,monospace;
+  }
+
+  *,*::before,*::after{box-sizing:border-box}
+  html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+  body{
+    margin:0;
+    background:var(--white);
+    color:var(--ink);
+    font-family:var(--font);
+    font-size:16px;
+    line-height:1.7;
+    -webkit-font-smoothing:antialiased;
+    text-rendering:optimizeLegibility;
+  }
+  h1,h2,h3,p,blockquote,figure{margin:0}
+  ul,ol{margin:0;padding:0;list-style:none}
+  a{color:inherit;text-decoration:none}
+  svg{display:block}
+  section[id]{scroll-margin-top:84px}
+
+  .wrap{width:min(1180px,calc(100% - 48px));margin-inline:auto}
+  .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+  .skip-link{
+    position:absolute;left:16px;top:-60px;z-index:100;
+    background:var(--blue);color:#fff;padding:10px 16px;border-radius:8px;
+    font-size:14px;font-weight:600;transition:top .18s;
+  }
+  .skip-link:focus{top:12px}
+  :focus-visible{outline:3px solid rgba(0,137,255,.55);outline-offset:3px;border-radius:6px}
+
+  /* ---------- header ---------- */
+  .site-header{
+    position:sticky;top:0;z-index:50;
+    background:rgba(255,255,255,.92);
+    -webkit-backdrop-filter:saturate(180%) blur(14px);
+    backdrop-filter:saturate(180%) blur(14px);
+    border-bottom:1px solid var(--line-soft);
+    transition:box-shadow .2s;
+  }
+  .site-header.scrolled{box-shadow:0 10px 30px -24px rgba(13,42,74,.5)}
+  .nav{display:flex;align-items:center;gap:32px;height:68px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:750;font-size:17px;letter-spacing:-.01em}
+  .brand-mark{width:30px;height:30px;flex:none}
+  .brand-name b{font-weight:750;color:var(--blue-deep)}
+  .nav-links{display:flex;gap:30px;margin-left:8px}
+  .nav-links a{position:relative;font-size:14.5px;font-weight:500;color:var(--muted);padding:6px 0}
+  .nav-links a::after{
+    content:"";position:absolute;left:0;right:0;bottom:0;height:2px;
+    background:var(--blue);transform:scaleX(0);transform-origin:left;transition:transform .2s;
+  }
+  .nav-links a:hover{color:var(--ink)}
+  .nav-links a:hover::after{transform:scaleX(1)}
+  .nav-actions{margin-left:auto;display:flex;align-items:center;gap:12px}
+  .version{
+    font-family:var(--mono);font-size:12px;color:var(--muted);
+    border:1px solid var(--line);border-radius:999px;padding:4px 10px;background:#fff;
+  }
+
+  /* ---------- buttons ---------- */
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;gap:8px;
+    border-radius:9px;font-weight:650;font-size:15px;padding:12px 22px;
+    border:1px solid transparent;cursor:pointer;white-space:nowrap;
+    transition:background .18s,border-color .18s,color .18s,transform .18s,box-shadow .18s;
+  }
+  .btn-primary{background:var(--blue);color:#fff;box-shadow:0 10px 24px -14px rgba(0,87,184,.65)}
+  .btn-primary:hover{background:var(--blue-deep);transform:translateY(-1px)}
+  .btn-ghost{background:#fff;border-color:var(--line);color:var(--ink)}
+  .btn-ghost:hover{border-color:var(--blue-line);color:var(--blue-deep)}
+  .btn-sm{padding:8px 16px;font-size:14px;border-radius:8px}
+
+  /* ---------- hero ---------- */
+  .hero{
+    position:relative;overflow:hidden;padding:84px 0 76px;
+    background:
+      radial-gradient(720px 360px at 82% 6%,rgba(0,137,255,.12),transparent 65%),
+      radial-gradient(560px 320px at 10% 92%,rgba(0,137,255,.07),transparent 70%),
+      linear-gradient(180deg,#f5faff 0%,#fff 82%);
+  }
+  .hero::before{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:radial-gradient(rgba(0,87,184,.16) 1px,transparent 1px);
+    background-size:26px 26px;opacity:.5;
+    -webkit-mask-image:linear-gradient(180deg,#000,transparent 62%);
+    mask-image:linear-gradient(180deg,#000,transparent 62%);
+  }
+  .hero .wrap{position:relative}
+  .hero-grid{display:grid;grid-template-columns:minmax(0,1.02fr) minmax(0,.98fr);gap:64px;align-items:center}
+  .eyebrow{
+    display:inline-flex;align-items:center;gap:8px;
+    font-size:12.5px;font-weight:650;letter-spacing:.08em;color:var(--blue-deep);
+  }
+  .eyebrow::before{
+    content:"";width:6px;height:6px;border-radius:50%;
+    background:var(--blue-bright);box-shadow:0 0 0 4px rgba(0,137,255,.14);
+  }
+  .hero h1{
+    font-size:clamp(40px,4.7vw,64px);line-height:1.1;letter-spacing:-.025em;
+    font-weight:800;margin:18px 0 20px;
+  }
+  .lede{font-size:17.5px;line-height:1.8;color:var(--muted);max-width:52ch}
+  .hero-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+  .hero-note{margin-top:18px;font-size:13.5px;color:#6a7585;max-width:46ch}
+
+  /* ---------- console ---------- */
+  .hero-visual{position:relative}
+  .console{
+    background:#fff;border:1px solid var(--line);border-radius:16px;
+    box-shadow:var(--shadow-card);overflow:hidden;
+    animation:consoleIn .7s cubic-bezier(.2,.8,.2,1) both;
+  }
+  .console-head{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line-soft);background:#fbfdff}
+  .console-dot{width:9px;height:9px;border-radius:50%;background:var(--blue-bright);box-shadow:0 0 0 4px rgba(0,137,255,.12)}
+  .console-title{font-family:var(--mono);font-size:12.5px;font-weight:600;color:var(--ink)}
+  .console-path{font-family:var(--mono);font-size:12px;color:var(--faint)}
+  .console-run{
+    margin-left:auto;display:inline-flex;align-items:center;gap:6px;
+    font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;
+    color:var(--green-ink);background:var(--green-tint);border-radius:999px;padding:4px 9px;
+  }
+  .console-run::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--green)}
+  .console-body{padding:16px 20px 10px}
+  .timeline{position:relative}
+  .stage{display:grid;grid-template-columns:20px 1fr auto;align-items:center;gap:12px;padding:8px 0;position:relative}
+  .stage > *{position:relative;z-index:1}
+  .stage:not(:last-child)::after{
+    content:"";position:absolute;left:9px;top:28px;bottom:-8px;width:2px;background:var(--line);z-index:0;
+  }
+  .stage.is-done:not(:last-child)::after{background:#b9e7c9}
+  .stage.is-active::before{
+    content:"";position:absolute;inset:-3px -10px;border-radius:9px;
+    background:linear-gradient(90deg,rgba(0,137,255,.09),rgba(0,137,255,0));z-index:0;
+  }
+  .node{
+    width:20px;height:20px;border-radius:50%;border:2px solid #cfd9e4;background:#fff;
+    display:grid;place-items:center;position:relative;z-index:1;
+  }
+  .stage.is-done .node{background:var(--green);border-color:var(--green)}
+  .stage.is-done .node::before{
+    content:"";width:6px;height:10px;border-right:2px solid #fff;border-bottom:2px solid #fff;
+    transform:rotate(45deg) translate(-1px,-1px);
+  }
+  .stage.is-active .node{border-color:var(--blue);background:#fff}
+  .stage.is-active .node::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--blue)}
+  .stage-name{font-size:14px;font-weight:550;color:var(--ink-2)}
+  .stage.is-active .stage-name{font-weight:700;color:var(--ink)}
+  .stage.is-pending .stage-name{color:var(--muted)}
+  .stage-status{font-size:11.5px;color:var(--faint);white-space:nowrap}
+  .stage.is-done .stage-status{color:var(--green-ink)}
+  .stage.is-active .stage-status{
+    color:var(--amber);background:var(--amber-tint);border-radius:999px;padding:3px 9px;font-weight:650;
+  }
+  .console-foot{display:flex;align-items:center;gap:12px;padding:13px 20px;border-top:1px solid var(--line-soft);background:#fbfdff}
+  .cmd{font-family:var(--mono);font-size:12.5px;color:var(--ink)}
+  .cmd .prompt{color:var(--blue-deep);margin-right:6px}
+  .gate-pill{
+    margin-left:auto;font-size:11.5px;font-weight:600;color:var(--amber);
+    background:var(--amber-tint);border-radius:999px;padding:4px 10px;white-space:nowrap;
+  }
+  .console-caption{margin-top:12px;font-size:12.5px;color:#7a8494;text-align:right}
+
+  /* ---------- stats ---------- */
+  .stats{border-block:1px solid var(--line-soft);background:#fff}
+  .stat-row{display:grid;grid-template-columns:repeat(4,1fr);padding:26px 0}
+  .stat{display:flex;flex-direction:column;gap:2px;padding-left:28px;border-left:1px solid var(--line)}
+  .stat:first-child{padding-left:0;border-left:0}
+  .stat strong{font-size:32px;line-height:1.1;font-weight:800;letter-spacing:-.02em;color:var(--blue-deep)}
+  .stat span{font-size:13px;color:var(--muted)}
+
+  /* ---------- sections ---------- */
+  .section{padding:96px 0}
+  .section-surface{background:var(--surface);border-block:1px solid var(--line)}
+  .section-head{max-width:780px;margin-bottom:44px}
+  .section-head h2{font-size:clamp(28px,3.2vw,40px);line-height:1.25;letter-spacing:-.02em;font-weight:800}
+  .section-lede{margin-top:14px;font-size:16px;line-height:1.8;color:var(--muted)}
+
+  /* ---------- contrast ---------- */
+  .contrast{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+  .contrast-card{
+    position:relative;overflow:hidden;background:#fff;border:1px solid var(--line);
+    border-radius:var(--radius);padding:28px;
+  }
+  .contrast-card::before{content:"";position:absolute;inset:0 0 auto 0;height:4px}
+  .contrast-card.bad::before{background:var(--orange)}
+  .contrast-card.good::before{background:var(--blue)}
+  .contrast-label{font-size:12.5px;font-weight:700;letter-spacing:.06em;margin-bottom:14px}
+  .contrast-card.bad .contrast-label{color:var(--orange)}
+  .contrast-card.good .contrast-label{color:var(--blue-deep)}
+  .contrast-quote{font-size:18px;line-height:1.6;font-weight:650;color:var(--ink);margin-bottom:14px}
+  .contrast-body{display:flex;gap:10px;font-size:14.5px;line-height:1.75;color:var(--muted)}
+  .contrast-icon{
+    flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;
+    font-size:12px;font-weight:800;margin-top:2px;
+  }
+  .contrast-card.bad .contrast-icon{background:var(--orange-tint);color:var(--orange)}
+  .contrast-card.good .contrast-icon{background:var(--blue-tint);color:var(--blue-deep)}
+  .contrast-statement{margin-top:30px;text-align:center;font-size:18px;font-weight:700}
+
+  /* ---------- capability cards ---------- */
+  .card-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+  .cap-card{
+    background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:26px 22px;
+    transition:transform .2s,border-color .2s,box-shadow .2s;
+  }
+  .cap-card:hover{transform:translateY(-3px);border-color:var(--blue-line);box-shadow:var(--shadow-card)}
+  .cap-icon{
+    width:42px;height:42px;border-radius:11px;background:var(--blue-tint);color:var(--blue-deep);
+    display:grid;place-items:center;margin-bottom:18px;
+  }
+  .cap-icon svg{width:22px;height:22px}
+  .cap-card h3{font-size:17px;font-weight:750;margin-bottom:8px}
+  .cap-card p{font-size:14px;line-height:1.7;color:var(--muted)}
+
+  /* ---------- workflows ---------- */
+  .workflow-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+  .workflow-card{
+    display:flex;flex-direction:column;gap:18px;
+    background:#fff;border:1px solid var(--line);border-radius:16px;padding:30px;
+  }
+  .workflow-tag{
+    align-self:flex-start;font-size:12px;font-weight:650;color:var(--blue-deep);
+    background:var(--blue-tint);border-radius:999px;padding:5px 11px;
+  }
+  .workflow-card.record .workflow-tag{color:var(--green-ink);background:var(--green-tint)}
+  .workflow-card h3{font-size:22px;font-weight:780;letter-spacing:-.01em}
+  .workflow-card p{font-size:14.5px;color:var(--muted)}
+  .cmd-row{
+    display:flex;align-items:center;justify-content:space-between;gap:12px;
+    background:var(--surface);border:1px solid var(--line-soft);border-radius:9px;
+    padding:10px 13px;font-family:var(--mono);font-size:12.5px;color:var(--ink);
+  }
+  .cmd-row span:last-child{font-family:var(--font);font-size:12px;color:var(--faint)}
+  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:12.5px;color:var(--muted)}
+  .flow b{font-weight:600;color:var(--ink-2);background:#fff;border:1px solid var(--line);border-radius:6px;padding:4px 8px}
+  .flow i{font-style:normal;color:#aab3bf}
+  .workflow-note{margin-top:20px;font-size:13px;color:#7a8494}
+
+  /* ---------- quote band ---------- */
+  .quote-band{
+    position:relative;overflow:hidden;padding:76px 0;color:#fff;
+    background:linear-gradient(120deg,#0057b8 0%,#0070e0 55%,#0089ff 100%);
+  }
+  .quote-band::before{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background-image:linear-gradient(rgba(255,255,255,.07) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.07) 1px,transparent 1px);
+    background-size:48px 48px;
+    -webkit-mask-image:linear-gradient(90deg,#000,transparent 80%);
+    mask-image:linear-gradient(90deg,#000,transparent 80%);
+  }
+  .quote-band .wrap{position:relative}
+  .quote-band blockquote{font-size:clamp(24px,3vw,34px);line-height:1.45;font-weight:750;letter-spacing:-.01em;max-width:32em;text-wrap:balance}
+  .quote-band cite{display:block;margin-top:18px;font-style:normal;font-size:13.5px;color:rgba(255,255,255,.75)}
+
+  /* ---------- architecture ---------- */
+  .layers{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+  .layer{display:grid;grid-template-columns:150px 1fr;gap:28px;padding:26px 0;border-bottom:1px solid var(--line)}
+  .layer-key strong{display:block;font-family:var(--mono);font-size:26px;line-height:1.2;letter-spacing:-.02em;font-weight:800;color:var(--blue-deep)}
+  .layer-key span{display:block;margin-top:2px;font-size:12.5px;color:var(--muted)}
+  .layer h3{font-size:17px;font-weight:750;margin-bottom:6px}
+  .layer p{font-size:14.5px;color:var(--muted);max-width:72ch}
+  .layer-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+  .layer-chips span{
+    font-family:var(--mono);font-size:12px;color:var(--ink-2);
+    background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:4px 8px;
+  }
+
+  /* ---------- quick start ---------- */
+  .steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+  .step{
+    display:flex;flex-direction:column;gap:12px;min-width:0;
+    background:#fff;border:1px solid var(--line);border-radius:var(--radius);padding:24px;
+  }
+  .step-num{font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.08em;color:var(--blue-deep)}
+  .step h3{font-size:17px;font-weight:750}
+  .step p{font-size:13.5px;color:var(--muted)}
+  .code{position:relative;margin-top:auto;min-width:0;max-width:100%;background:#14181d;border-radius:10px;padding:14px 44px 14px 14px;overflow-x:auto}
+  .code code{display:block;font-family:var(--mono);font-size:12px;line-height:1.7;color:#d6e6ff;white-space:pre}
+  .copy-btn{
+    position:absolute;top:8px;right:8px;cursor:pointer;
+    background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);color:#cfe3ff;
+    font-family:var(--font);font-size:11px;border-radius:6px;padding:4px 8px;
+    transition:background .15s,color .15s;
+  }
+  .copy-btn:hover{background:rgba(255,255,255,.18);color:#fff}
+  .copy-btn.is-copied{background:#0b7a3b;border-color:#0b7a3b;color:#fff}
+  .quick-note{
+    display:flex;align-items:flex-start;gap:10px;margin-top:24px;
+    background:#fff;border:1px dashed var(--blue-line);border-radius:10px;padding:14px 16px;
+    font-size:13.5px;color:#6a7585;
+  }
+  .quick-note b{color:var(--blue-deep)}
+
+  .quick-note > span:first-child{
+    flex:none;width:20px;height:20px;border-radius:50%;
+    background:var(--blue-tint);color:var(--blue-deep);
+    display:grid;place-items:center;font-family:var(--mono);
+    font-size:12px;font-weight:800;font-style:normal;
+  }
+  .quick-note code{
+    font-family:var(--mono);font-size:12.5px;color:var(--blue-deep);
+    background:var(--blue-tint);border-radius:4px;padding:1px 5px;
+  }
+
+  /* ---------- footer ---------- */
+  .site-footer{border-top:1px solid var(--line);background:#fff;padding:44px 0 36px}
+  .footer-top{display:flex;justify-content:space-between;gap:32px;flex-wrap:wrap}
+  .footer-brand{max-width:380px}
+  .footer-brand p{margin-top:10px;font-size:13.5px;color:var(--muted)}
+  .footer-links{display:flex;gap:24px;flex-wrap:wrap;font-size:13.5px}
+  .footer-links a{color:var(--muted)}
+  .footer-links a:hover{color:var(--blue-deep)}
+  .footer-bottom{
+    display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;
+    margin-top:32px;padding-top:20px;border-top:1px solid var(--line-soft);
+    font-family:var(--mono);font-size:12.5px;color:var(--faint);
+  }
+
+  /* ---------- motion ---------- */
+  @keyframes consoleIn{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+  @keyframes nodePop{0%{transform:scale(.55);opacity:0}60%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
+  @keyframes gatePulse{0%{box-shadow:0 0 0 0 rgba(0,137,255,.28)}70%{box-shadow:0 0 0 10px rgba(0,137,255,0)}100%{box-shadow:0 0 0 0 rgba(0,137,255,0)}}
+  .stage.is-done .node,.stage.is-active .node{animation:nodePop .5s cubic-bezier(.2,.8,.2,1) both}
+  .stage:nth-child(1) .node{animation-delay:.18s}
+  .stage:nth-child(2) .node{animation-delay:.34s}
+  .stage:nth-child(3) .node{animation-delay:.5s,1s;animation-name:nodePop,gatePulse;animation-duration:.5s,2.6s;animation-iteration-count:1,infinite;animation-timing-function:cubic-bezier(.2,.8,.2,1),ease-out}
+
+  @media (prefers-reduced-motion:reduce){
+    html{scroll-behavior:auto}
+    *,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important}
+  }
+
+  /* ---------- responsive ---------- */
+  @media (max-width:980px){
+    .hero-grid{grid-template-columns:1fr;gap:44px}
+    .hero-visual{max-width:600px;margin-inline:auto;width:100%}
+    .console-caption{text-align:left}
+    .stat-row{grid-template-columns:repeat(2,1fr);gap:20px 0}
+    .stat:nth-child(3){padding-left:0;border-left:0}
+    .card-grid{grid-template-columns:repeat(2,1fr)}
+    .workflow-grid,.contrast,.steps{grid-template-columns:1fr}
+    .layer{grid-template-columns:1fr;gap:10px}
+  }
+  @media (max-width:720px){
+    .wrap{width:calc(100% - 40px)}
+    .nav{height:62px;gap:16px}
+    .nav-links{display:none}
+    .version{display:none}
+    .hero{padding:56px 0 56px}
+    .hero h1{font-size:clamp(34px,9vw,44px)}
+    .lede{font-size:16px}
+    .section{padding:64px 0}
+    .section-head{margin-bottom:32px}
+    .stat strong{font-size:28px}
+    .card-grid{grid-template-columns:1fr}
+    .quote-band{padding:56px 0}
+    .footer-bottom{flex-direction:column;gap:6px}
+  }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">跳到主要内容</a>
+<header class="site-header" id="top">
+  <div class="wrap nav">
+    <a class="brand" href="#top" aria-label="TW Workflow 首页">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#0089ff"/>
+            <stop offset="1" stop-color="#0057b8"/>
+          </linearGradient>
+        </defs>
+        <rect width="32" height="32" rx="9" fill="url(#brandGrad)"/>
+        <circle cx="10" cy="10" r="2.6" fill="#fff"/>
+        <circle cx="22" cy="22" r="2.6" fill="#fff"/>
+        <path d="M11.8 11.8 20.2 20.2" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
+        <circle cx="22" cy="10" r="1.6" fill="#fff" opacity=".55"/>
+        <path d="M22 11.6V20" stroke="#fff" stroke-width="1.4" stroke-linecap="round" opacity=".55"/>
+      </svg>
+      <span class="brand-name">TW <b>Workflow</b></span>
+    </a>
+    <nav class="nav-links" aria-label="主导航">
+      <a href="#capabilities">核心能力</a>
+      <a href="#how">工作流</a>
+      <a href="#architecture">架构</a>
+      <a href="#quickstart">快速开始</a>
+    </nav>
+    <div class="nav-actions">
+      <span class="version">v1.47.0</span>
+      <a class="btn btn-primary btn-sm" href="#quickstart">开始使用</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow">Claude Code 插件 · GitHub</p>
+        <h1>把 UI 自动化用例<br>交给 AI 按流程写完</h1>
+        <p class="lede">TW Workflow 把业务理解、数据准备、断言设计、用例开发、验证与回归固化成 8 个阶段。AI 逐阶段推进，你只在关键审查门拍板——快，但不糙。</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#quickstart">10 分钟接入项目</a>
+          <a class="btn btn-ghost" href="#how">看它怎么工作</a>
+        </div>
+        <p class="hero-note">内置 34 条 /tw:* 命令，覆盖 Web、iOS 与 Android；每一步都有产出物，全程可追溯。</p>
+      </div>
+
+      <figure class="hero-visual">
+        <div class="console">
+          <div class="console-head">
+            <span class="console-dot"></span>
+            <span class="console-title">tw-workflow</span>
+            <span class="console-path">/ login_flow</span>
+            <span class="console-run">RUNNING</span>
+          </div>
+          <div class="console-body">
+            <ol class="timeline">
+              <li class="stage is-done"><span class="node"></span><span class="stage-name">业务知识</span><span class="stage-status">完成</span></li>
+              <li class="stage is-done"><span class="node"></span><span class="stage-name">数据准备</span><span class="stage-status">完成</span></li>
+              <li class="stage is-active"><span class="node"></span><span class="stage-name">断言设计</span><span class="stage-status">待你确认</span></li>
+              <li class="stage is-pending"><span class="node"></span><span class="stage-name">用例开发</span><span class="stage-status">等待</span></li>
+              <li class="stage is-pending"><span class="node"></span><span class="stage-name">本地验证</span><span class="stage-status">等待</span></li>
+              <li class="stage is-pending"><span class="node"></span><span class="stage-name">端到端</span><span class="stage-status">等待</span></li>
+              <li class="stage is-pending"><span class="node"></span><span class="stage-name">开发汇报</span><span class="stage-status">等待</span></li>
+              <li class="stage is-pending"><span class="node"></span><span class="stage-name">知识反哺</span><span class="stage-status">等待</span></li>
+            </ol>
+          </div>
+          <div class="console-foot">
+            <span class="cmd"><span class="prompt">$</span>/tw:auto</span>
+            <span class="gate-pill">阶段 3 · 审查门暂停</span>
+          </div>
+        </div>
+        <figcaption class="console-caption">AI 提议，你逐条确认；确认后继续往下走。</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="stats" aria-label="项目数据">
+    <div class="wrap stat-row">
+      <div class="stat"><strong>34</strong><span>条恒定命令</span></div>
+      <div class="stat"><strong>8</strong><span>个阶段的状态机</span></div>
+      <div class="stat"><strong>4</strong><span>个技术栈域包</span></div>
+      <div class="stat"><strong>≤7</strong><span>轮自动修复</span></div>
+    </div>
+  </section>
+  <section class="section" id="pain">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>直接让 AI 写用例，缺的不是能力，是流程</h2>
+        <p class="section-lede">没有流程约束，AI 会从第一行代码开始猜。TW 把判断前置：先召回、再设计、后编码，每一步都有产出物可以核对。</p>
+      </div>
+      <div class="contrast">
+        <article class="contrast-card bad">
+          <p class="contrast-label">直接开写</p>
+          <p class="contrast-quote">「帮我写个登录页的自动化用例」</p>
+          <p class="contrast-body"><span class="contrast-icon" aria-hidden="true">✕</span><span>直接生成脚本：定位符靠猜，断言只覆盖 happy path，跑不通再回头改。</span></p>
+        </article>
+        <article class="contrast-card good">
+          <p class="contrast-label">TW Workflow</p>
+          <p class="contrast-quote">「先召回业务规则与页面流程」</p>
+          <p class="contrast-body"><span class="contrast-icon" aria-hidden="true">✓</span><span>阶段 1 给出用例清单与依据，阶段 3 设计断言，阶段 4 才写代码——每一步都能核对。</span></p>
+        </article>
+      </div>
+      <p class="contrast-statement">差别不在模型，在有没有一条逼着人把业务想清楚的流程。</p>
+    </div>
+  </section>
+
+  <section class="section section-surface" id="capabilities">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>四件事，让 AI 的产出可控</h2>
+        <p class="section-lede">框架不替你判断业务，但会逼着每一步把依据、断言和验证写清楚；跳步和含糊都会被门禁拦下。</p>
+      </div>
+      <div class="card-grid">
+        <article class="cap-card">
+          <div class="cap-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15.5H6.5A2.5 2.5 0 0 0 4 21V5.5Z"/>
+              <path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20"/>
+            </svg>
+          </div>
+          <h3>业务先行</h3>
+          <p>从知识库与真实页面召回规则；没有依据不生成用例，UNKNOWN 不猜。</p>
+        </article>
+        <article class="cap-card">
+          <div class="cap-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="6" cy="6" r="2.4"/>
+              <circle cx="18" cy="18" r="2.4"/>
+              <path d="M6 8.4v2.1A3.5 3.5 0 0 0 9.5 14H15"/>
+            </svg>
+          </div>
+          <h3>状态机推进</h3>
+          <p>8 个阶段各有产出物与出口门；跳阶段会被拦，确需跳过必须写理由留痕。</p>
+        </article>
+        <article class="cap-card">
+          <div class="cap-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3 4.5 6v5.4c0 4.4 3.1 7.5 7.5 9.6 4.4-2.1 7.5-5.2 7.5-9.6V6L12 3Z"/>
+              <path d="m8.6 12 2.3 2.3 4.5-4.7"/>
+            </svg>
+          </div>
+          <h3>机械质检</h3>
+          <p>断言逐条对账、PO 边界校验、测试风格扫描；error 清零才进下一阶段。</p>
+        </article>
+        <article class="cap-card">
+          <div class="cap-icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M20 12a8 8 0 1 1-2.3-5.7"/>
+              <path d="M20 4.5V10h-5.5"/>
+            </svg>
+          </div>
+          <h3>知识沉淀</h3>
+          <p>坑点自动回写项目、域包与知识库；通用坑通过 /tw:feedback 全员共享。</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="how">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>两条工作流，按场景选</h2>
+        <p class="section-lede">从业务知识出发，或从一条人工录制出发。两套状态机完全独立，可以在同一个项目里并行使用。</p>
+      </div>
+      <div class="workflow-grid">
+        <article class="workflow-card">
+          <span class="workflow-tag">从业务知识出发</span>
+          <h3>8 阶段工作流</h3>
+          <p>适合业务规则复杂、需要先理解领域的模块。先召回规则与页面流程，再派生用例、设计断言、开发验证。</p>
+          <div class="cmd-row"><span>/tw:new-feature</span><span>初始化</span></div>
+          <div class="cmd-row"><span>/tw:workflow-next</span><span>逐阶段推进</span></div>
+          <div class="flow"><b>业务</b><i>→</i><b>数据</b><i>→</i><b>断言</b><i>→</i><b>开发</b><i>→</i><b>验证</b><i>→</i><b>回归</b></div>
+        </article>
+        <article class="workflow-card record">
+          <span class="workflow-tag">从人工录制出发</span>
+          <h3>录制驱动工作流</h3>
+          <p>适合流程已能手工跑通、想快速铺开覆盖的场景。录一条真实主流程，派生出整套正向、边界与负面用例。</p>
+          <div class="cmd-row"><span>/tw:record-feature</span><span>初始化</span></div>
+          <div class="cmd-row"><span>/tw:record-auto</span><span>半自动跑完</span></div>
+          <div class="flow"><b>录制</b><i>→</i><b>派生用例</b><i>→</i><b>开发</b><i>→</i><b>修复</b><i>→</i><b>审核</b></div>
+        </article>
+      </div>
+      <p class="workflow-note">Web 域包已实战验证；iOS 与 Android 域包已就绪。录制驱动工作流当前仅 Web 支持，其余技术栈会明确拒绝并引导走 8 阶段工作流。</p>
+    </div>
+  </section>
+  <section class="quote-band">
+    <div class="wrap">
+      <blockquote>“在写第一行用例之前，先搞懂这条业务到底怎么跑。”</blockquote>
+      <cite>— TW Workflow 设计原则</cite>
+    </div>
+  </section>
+
+  <section class="section" id="architecture">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>换项目、换技术栈，命令不用重学</h2>
+        <p class="section-lede">三层结构把变化隔离在边缘：流程内核不动，技术栈差异进域包，项目差异进 profile。</p>
+      </div>
+      <div class="layers">
+        <div class="layer">
+          <div class="layer-key"><strong>L0</strong><span>流程内核</span></div>
+          <div>
+            <h3>34 条命令 + 两套状态机协议</h3>
+            <p>命令、审查门、校验器与生成器都在这一层。换项目、换技术栈，这一层不变。</p>
+            <div class="layer-chips"><span>/tw:auto</span><span>state.json</span><span>Exit Gate</span><span>validator</span></div>
+          </div>
+        </div>
+        <div class="layer">
+          <div class="layer-key"><strong>L1</strong><span>技术栈域包</span></div>
+          <div>
+            <h3>每个技术栈一本作业手册 + 坑点库</h3>
+            <p>定位策略、页面对象规范、失败分类、环境体检都收进域包；新增技术栈是加域包，不是改框架。</p>
+            <div class="layer-chips"><span>playwright-python</span><span>ios-appium</span><span>android-appium</span><span>android-airtest</span></div>
+          </div>
+        </div>
+        <div class="layer">
+          <div class="layer-key"><strong>L2</strong><span>项目适配</span></div>
+          <div>
+            <h3>一份 profile 描述一个项目</h3>
+            <p>目录、运行命令、数据层入口、知识库路径、项目约定与坑点表。多子系统仓库每个子系统一份，重扫增量合并。</p>
+            <div class="layer-chips"><span>/tw:project-scan</span><span>project_profile.md</span><span>profiles/&lt;子系统&gt;.md</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section section-surface" id="quickstart">
+    <div class="wrap">
+      <div class="section-head">
+        <h2>三步开始</h2>
+        <p class="section-lede">需要 Claude Code、GitHub 仓库的 Read 权限，以及一个自身能跑起来的测试项目。</p>
+      </div>
+      <div class="steps">
+        <article class="step">
+          <span class="step-num">01</span>
+          <h3>安装插件</h3>
+          <p>在系统终端执行，每台机器一次。</p>
+          <div class="code">
+            <button class="copy-btn" type="button" data-copy="#code-install">复制</button>
+            <code id="code-install">claude plugin marketplace add https://github.com/penghang1223/tapwitness-ui-automation.git
+claude plugin install tw@tw-marketplace</code>
+          </div>
+        </article>
+        <article class="step">
+          <span class="step-num">02</span>
+          <h3>接入项目</h3>
+          <p>自动识别技术栈、匹配域包、生成 profile 与脚手架。</p>
+          <div class="code">
+            <button class="copy-btn" type="button" data-copy="#code-scan">复制</button>
+            <code id="code-scan">/tw:project-scan</code>
+          </div>
+        </article>
+        <article class="step">
+          <span class="step-num">03</span>
+          <h3>开始一个 feature</h3>
+          <p>初始化后让 AI 推进，关键审查门会停下等你。</p>
+          <div class="code">
+            <button class="copy-btn" type="button" data-copy="#code-run">复制</button>
+            <code id="code-run">/tw:new-feature login_flow
+/tw:auto</code>
+          </div>
+        </article>
+      </div>
+      <p class="quick-note"><span aria-hidden="true">i</span><span><b>空目录</b>先跑 <code>/tw:project-init</code> 建测试工程骨架；<b>环境不全</b>再跑 <code>/tw:env-setup</code> 逐项体检补齐。首次使用建议先用半自动 <code>/tw:auto</code>，确认审查门产物后再切 <code>/tw:auto-full</code>。</span></p>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-top">
+      <div class="footer-brand">
+        <a class="brand" href="#top" aria-label="回到顶部">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <rect width="32" height="32" rx="9" fill="#0070e0"/>
+            <circle cx="10" cy="10" r="2.6" fill="#fff"/>
+            <circle cx="22" cy="22" r="2.6" fill="#fff"/>
+            <path d="M11.8 11.8 20.2 20.2" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>
+            <circle cx="22" cy="10" r="1.6" fill="#fff" opacity=".55"/>
+          </svg>
+          <span class="brand-name">TW <b>Workflow</b></span>
+        </a>
+        <p>把 UI 自动化用例，交给 AI 按流程写完。</p>
+      </div>
+      <nav class="footer-links" aria-label="页脚导航">
+        <a href="../README.md">README</a>
+        <a href="./使用教程.md">使用教程</a>
+        <a href="https://github.com/penghang1223/tapwitness-ui-automation/issues">提交反馈</a>
+      </nav>
+    </div>
+    <div class="footer-bottom">
+      <span>TW Workflow · v1.47.0 · GitHub · 2026</span>
+      <span>维护者 TapWitness Maintainers</span>
+    </div>
+  </div>
+</footer>
+
+<span class="sr-only" role="status" id="copy-status"></span>
+<script>
+  (function () {
+    var header = document.querySelector('.site-header');
+    function onScroll() {
+      if (!header) return;
+      header.classList.toggle('scrolled', window.scrollY > 8);
+    }
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+
+    var status = document.getElementById('copy-status');
+
+    function fallback(text, done) {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) { /* no-op */ }
+      document.body.removeChild(ta);
+    }
+
+    document.querySelectorAll('.copy-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var target = document.querySelector(btn.getAttribute('data-copy'));
+        if (!target) return;
+        var text = target.textContent.replace(/\s+$/, '');
+        var done = function () {
+          var old = btn.textContent;
+          btn.textContent = '已复制';
+          btn.classList.add('is-copied');
+          if (status) status.textContent = '命令已复制到剪贴板';
+          window.setTimeout(function () {
+            btn.textContent = old;
+            btn.classList.remove('is-copied');
+            if (status) status.textContent = '';
+          }, 1600);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(done, function () { fallback(text, done); });
+        } else {
+          fallback(text, done);
+        }
+      });
+    });
+  })();
+</script>
+</body>
+</html>
