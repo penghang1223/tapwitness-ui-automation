@@ -24,7 +24,7 @@ description: >
 > 默认走 8 阶段工作流。`/tw:record`（无后缀）是**独立的单次录制工具**，
 > 不属于本工作流的任何阶段。
 
-> 仅显式传 `--pilot <任务名>` 时，先读插件 `docs/runtime-pilot.md`，按 `record-driven` 试点分支调用 `tw/runtime_cli.py`。不得进入下方旧流程或读写其指针。指定阶段须与 plan 返回的阶段 1 一致。
+> 显式 `--pilot <任务名>` 先按插件 `docs/runtime-pilot.md` 执行 `tw/runtime_cli.py route --entry record-capture --workflow record-driven --feature <任务名> --project-root <宿主绝对路径>`。仅当 plan 确认阶段 1 且 command 匹配时处理返回动作。出错即停，禁止进入旧流程。旧入口发现 `_tw` 即停止写入。
 
 ## 固定程序（逐步执行，不得跳步）
 
@@ -33,6 +33,8 @@ Read 本 plugin 的 `tw/workflows/record-driven/protocols/gate-protocol.md` 与
 `tw/workflows/record-driven/protocols/state-protocol.md`，执行 Gate Check 节（N=1）：读
 `.claude/record-workflows/.current` → `<feature>/record_state.json`，
 四分支校验 `current_stage`（含阶段 3 的回拨重跑特殊分支）。不满足 → 报告状态并停止。
+
+> 按 `tw/workflows/record-driven/protocols/gate-protocol.md §3` 核对录制能力与当前实现手册。状态写入延后至 Step 3 完成能力检查。
 
 ### Step 2 解析 profile + 加载工作流定义
 1. 在更新状态前执行 `python -I "<plugin>/tw/runtime_cli.py" resolve --project-root "<项目>" --workflow record-driven --feature "<feature_name>" --legacy`。使用工具虚拟环境和绝对路径，以 `binding.pack` 选择清单，按 `sources.pack` 相对项目 `.claude/` 读取实际配置。歧义或配置错误时停止，不用根包兜底。
@@ -44,7 +46,7 @@ Read 本 plugin 的 `tw/workflows/record-driven/protocols/gate-protocol.md` 与
 
 ### Step 3 加载域包阶段指令
 Read `tw/packs/<pack>/<pack_path>`（+ `references` 声明的附件）；
-Read 域包 `pitfalls.md`，与 profile 项目坑点表合并入工作上下文。
+先用 `tw/runtime_cli.py knowledge --project-root <宿主绝对路径> --pack <pack> --term <阶段关键词>` 检索域包经验，按返回行号核对原文。无匹配可扩读 `pitfalls.md`。保留项目坑点表和本轮必要证据。
 
 ### Step 4 执行阶段指令
 按域包 stage1 指令执行。依赖检查（playwright 可用）→ 确定录制目标（只录一条正向主流程）→ `playwright codegen --target python-pytest --viewport-size <profile.run.viewport>` 录制 → 后处理（调域包 tools/record.md：语法检查/引号转义/POM 生成/**自动复用已有登录方法**/补充缺失操作/**storage_state.json gitignore 核查**——登录态含 token 不进 git）→ 登记 stage1_record.md（流程描述 + 操作序列，供阶段 2 拆解）→ **1e 操作序列人工核对**（逐条列序号/目标/值请用户确认无遗漏；single 模式没有阶段 2 拆解兜底，此核对不可跳）。**不执行 record.md 的 --with-assertion 段**——断言设计归阶段 2。

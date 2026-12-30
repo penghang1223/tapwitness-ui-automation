@@ -24,7 +24,7 @@ description: >
 > 默认走 8 阶段工作流。`/tw:record`（无后缀）是**独立的单次录制工具**，
 > 不属于本工作流的任何阶段。
 
-> 仅显式传 `--pilot <任务名>` 时，先读插件 `docs/runtime-pilot.md`，按 `record-driven` 试点分支调用 `tw/runtime_cli.py`。不得进入下方旧流程或读写其指针。指定阶段须与 plan 返回的阶段 3 一致。
+> 显式 `--pilot <任务名>` 先按插件 `docs/runtime-pilot.md` 执行 `tw/runtime_cli.py route --entry record-dev --workflow record-driven --feature <任务名> --project-root <宿主绝对路径>`。仅当 plan 确认阶段 3 且 command 匹配时处理返回动作。出错即停，禁止进入旧流程。旧入口发现 `_tw` 即停止写入。
 
 ## 固定程序（逐步执行，不得跳步）
 
@@ -33,6 +33,8 @@ Read 本 plugin 的 `tw/workflows/record-driven/protocols/gate-protocol.md` 与
 `tw/workflows/record-driven/protocols/state-protocol.md`，执行 Gate Check 节（N=3）：读
 `.claude/record-workflows/.current` → `<feature>/record_state.json`，
 四分支校验 `current_stage`（含阶段 3 的回拨重跑特殊分支）。不满足 → 报告状态并停止。
+
+> 按 `tw/workflows/record-driven/protocols/gate-protocol.md §3` 核对录制能力与当前实现手册。状态写入延后至 Step 3 完成能力检查。
 
 ### Step 2 解析 profile + 加载工作流定义
 1. 在更新状态前执行 `python -I "<plugin>/tw/runtime_cli.py" resolve --project-root "<项目>" --workflow record-driven --feature "<feature_name>" --legacy`。使用工具虚拟环境和绝对路径，以 `binding.pack` 选择清单，按 `sources.pack` 相对项目 `.claude/` 读取实际配置。歧义或配置错误时停止，不用根包兜底。
@@ -44,7 +46,7 @@ Read 本 plugin 的 `tw/workflows/record-driven/protocols/gate-protocol.md` 与
 
 ### Step 3 加载域包阶段指令
 Read `tw/packs/<pack>/<pack_path>`（+ `references` 声明的附件）；
-Read 域包 `pitfalls.md`，与 profile 项目坑点表合并入工作上下文。
+先用 `tw/runtime_cli.py knowledge --project-root <宿主绝对路径> --pack <pack> --term <阶段关键词>` 检索域包经验，按返回行号核对原文。无匹配可扩读 `pitfalls.md`。保留项目坑点表和本轮必要证据。
 
 ### Step 4 执行阶段指令
 按域包 stage3 指令执行。3a 出 stage3_plan.md（文件清单/PO 方法设计**定位符证据为可核验三元组**（①位置文件:行 ②验证了什么 ③易失效项验证动作）/用例→测试方法映射/**steps→方法覆盖表（每条 step 有归属，无归属即缺口）**/**数据准备与清理表（按 stage2_cases.json 的 data_plan，含前置清理）**/项目约定对照）并暂停审查——**禁止不看真实 DOM 猜定位符**，自证式「来源: DOM 片段」不算证据，答不出②③视为假依据打回；3b 审查通过后写 Page Object + 测试代码（录制产物可作 PO 骨架，locator 按 role>text>placeholder>label（须先验证 for→id）>CSS 优先级重写；逐条实现 stage2_cases.json 并把该条 `implemented` 置 true；**按 data_plan 实现数据准备/清理（前置清理+后置清理，保证幂等）**；**写实现面代码前先爬 references/lean_code_ladder.md 的精简阶梯**，豁免清单不可减）；3c 收尾 stage3_files.md 并核对全部 implemented。**编码风格按三档优先级**：域包硬规则与 L0 协议（PO 边界/断言不得假绿）不可被 profile「项目约定」覆盖（存量冲突记「项目现状偏差」，新代码不沿用）；约定缺项或 greenfield → 按域包默认风格基线（该包 references 的 §0）写并标「默认（§0）」；greenfield 的约定回填在阶段 5 Exit Gate。

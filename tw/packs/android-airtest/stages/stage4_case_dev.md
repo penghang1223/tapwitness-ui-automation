@@ -1,5 +1,10 @@
 # 阶段 4：用例开发（Android Airtest 域）【强制审查门，4a→4b】
 
+> 通用阶段注册表 tw/protocols/stage-registry.md §6.3。按 dump-artifact-protocol.md 保留现场，明确记录定位依据。
+
+## 目标
+先冻结用例大纲，再实现可独立运行的测试。
+
 ## 前置输入
 - stage3 产出（强制磁盘重读）；profile「项目约定」（**缺项或 greenfield → 按
   references/app_page_guide.md §0 默认风格基线，plan 里标「默认（§0）」；硬规则不可被
@@ -106,6 +111,12 @@ H5 区域（需图像模式）：
 ### PR 清单（自查）
 ID 走配置 / 弹窗处理 / vconsole 处理 / 模板分辨率基准 / 阈值注释 /
 wait_for_page / PO 无断言 / teardown 幂等 / 基准设备声明
+
+## 产出要求
+提交 stage4_plan.md 和 stage4_files.md，列出实现位置及覆盖缺口。
+
+## 审查门判据
+4a 核对每一步与断言的落点，确认计划后再开发。
 
 ## 反模式（回写积累）
 - ❌ ID 写死进 PO → ✅ conf 配置注入

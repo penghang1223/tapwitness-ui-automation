@@ -41,6 +41,12 @@
 
 ## 2. Exit Gate（出口闸门，五步顺序执行，缺一不可）
 
+旧任务先完成以下三项，按顺序核验。
+
+1. 写入产物，核对工作流和任务标识，保存本次执行证据。
+2. 有结构化清单时运行 `python "<plugin>/tw/tools/validate_artifacts.py" --workflow record-driven --feature-dir "<任务目录>" --stage <阶段号>`，非零退出码即停止。产物合格后处理审查，核对候选仍与受审材料一致。
+3. 更新状态。由本线更新工具重读原任务并对比快照。并发冲突后重新读取并再做决定。试点仅使用 runtime_cli.py 的状态动作。
+
 ### Step 1 写产出物
 按 `workflow.yaml artifacts.<N>` 声明的文件名写入 `.claude/record-workflows/<feature>/`。
 产出文件末尾固定两节：`## Skill 回写记录`、`## 人工介入记录`。
@@ -74,8 +80,8 @@
 stages.<key>.status = done
 stages.<key>.completed_at = now
 stages.<key>.human_intervention = true/false
-current_stage = N+1
-stages.<N+1>.status = in_progress, started_at = now   （N<5 时）
+current_stage = 第一个非 done/skipped 的阶段号，全部完成时为 6
+仅当所指阶段为 pending 且能力可用时启动并写 started_at。
 ```
 
 **失败路径（两条回拨）**——`3_case.rework_round` 记录**回拨进入阶段 3 的次数**
@@ -116,7 +122,10 @@ Q3 是业务语义/流程规则？      → 是：【业务层】KB（按 profil
 - 运行：`python "<plugin>/tw/workflows/record-driven/tools/validate_record_workflow.py" --workflows-dir "<项目>/.claude/record-workflows" --profile "<项目>/.claude/project_profile.md" --feature "<feature_name>"`
   （非 strict），有新 warning 当场处理
 
-## 3. 职责边界（硬约束）
+## §3 录制能力与职责边界
+
+绑定后先查工作流适用域包、`auxiliary.record.file`、阶段状态和 `pack_path`。手册缺失、目标阶段为 stub、域包未声明录制能力时，列出冲突并停止，不执行阶段指令或写入工作流状态。独立录制的脚本导入仍需完成 1e。
+（硬约束）
 
 - **域包阶段指令文件禁止直接写 `record_state.json` / `.current` / `dashboard.md`**——状态推进只能由分发器在 Exit Gate 执行
 - 域包阶段指令以「Exit Gate 输入」小节收束：产出物清单、审查门结论建议、坑点候选（带路由标注）
@@ -184,7 +193,19 @@ Q3 是业务语义/流程规则？      → 是：【业务层】KB（按 profil
   [exit]  退出手动处理
 ```
 
-### 5.4 full-auto 模式的错误处理
+### §5.4 full-auto 模式的错误处理
+
+3 类必须停及两类确定性处理如下。每次先核对登记的运行号，避免重放外部动作。
+
+| 优先级 | 证据 | 处置 |
+|---|---|---|
+| 1 | 阶段 2 的 `evidence.degraded` 为真 | 停在清单门，列明缺少的来源和补证方法 |
+| 2 | 环境问题 / 真实 bug | 停在执行阶段，保留首个失败，交由责任方处理 |
+| 3 | 非 strict 校验器报 ERROR | 停止并列出字段、文件及恢复条件 |
+| 4 | 脚本修复额度用尽 | 留在执行阶段，保留最后一轮结果 |
+| 5 | 独立审查要求修改 | 按开发回拨额度重开。超过额度停止 |
+
+停止格式为任务名、阶段、原因、已产生的副作用、证据路径、解除条件和续跑入口。警告单列。试点采用运行器返回的动作和原因，风险放行必须另行裁决。
 
 `--full` 无人暂停兜底，因此**能用状态机自洽处理的自动处理，需要判断力的停下报告**：
 
@@ -205,3 +226,7 @@ Q3 是业务语义/流程规则？      → 是：【业务层】KB（按 profil
 ```
 
 **阶段 5（代码审核）是终点**——审核通过即 `current_stage = 6`，工作流以质量门收尾。
+
+## §7 录制证据与产物
+
+录制结束前核对每个动作和录制目标。派生清单需覆盖所有有效步骤。重开发后重新采集执行证据，最后一次独立审核必须以修复后的代码为准。审核未完成时保留缺失清单，暂停裁决。

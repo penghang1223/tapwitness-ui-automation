@@ -18,7 +18,7 @@ except (AttributeError, OSError):
 
 STATIC = [
     ("Phase 0", "manifest JSON 与 license", contracts.c_manifests),
-    ("Phase 2", "32 个 SKILL.md frontmatter 与目录名一致", contracts.c_skill_frontmatter),
+    ("Phase 2", "34 个 SKILL.md frontmatter 与目录名一致", contracts.c_skill_frontmatter),
     ("Phase 8", "README 命令数/域包表/版本与实际一致", contracts.c_readme_consistency),
     ("Phase 1", "§15.1 关键文件清单齐全", contracts.c_required_files),
     ("Phase 1", "JSON 模板与反馈注册表可解析", contracts.c_json_assets),
@@ -40,7 +40,7 @@ STATIC = [
     ("Phase 3", "gen_handoff 保留手写/双标记/幂等/--check", contracts.c_handoff),
     ("宿主", "20+ 宿主注册表与校验器 0 ERROR", hosts.c_host_registry),
     ("宿主", "宿主适配生成器 --check", hosts.c_gen_host_adapters_check),
-    ("宿主", "AGENTS.md 覆盖 32 命令与调用约定", hosts.c_agents_entry),
+    ("宿主", "AGENTS.md 覆盖 34 命令与调用约定", hosts.c_agents_entry),
     ("宿主", "3 份宿主清单版本/skills 一致", hosts.c_host_manifests),
     ("宿主", "技能/协议无 Claude 专属工具名", hosts.c_skill_host_neutral),
     ("宿主", "项目入口 4 宿主双写且幂等", hosts.c_project_entry_idempotent),

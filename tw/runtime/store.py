@@ -28,6 +28,15 @@ def digest(value):
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
+def is_relative_to(path, root):
+    """Path.is_relative_to for the Python 3.8 legacy validators."""
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return False
+    return True
+
+
 def inside(root, relative):
     path = Path(relative)
     require(not path.is_absolute() and ".." not in path.parts, f"路径越界: {relative}")

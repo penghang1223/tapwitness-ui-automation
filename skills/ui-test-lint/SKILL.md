@@ -10,6 +10,8 @@ description: >
 
 # /tw:ui-test-lint — 测试代码规范扫描与分级修复
 
+> 先按插件 `docs/runtime-pilot.md` 用 `tw/runtime_cli.py route --entry ui-test-lint --project-root <宿主绝对路径>` 查询使用范围。 关联 --pilot 时同时传 --workflow 和 --feature，记录具名任务和尝试号。 禁止推进阶段、改写任务状态或当前指针。
+
 > 规则真相源：`tw/protocols/test-style-protocol.md`（S 系列规则码、判级、修复分级）。
 > 边界规则（B1/B2 测试层穿透 PO）仍归域包 `auxiliary.code-boundary`——本命令**先调它**，
 > 不重复实现、不搬到 L0。

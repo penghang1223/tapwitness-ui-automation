@@ -7,7 +7,7 @@ description: >
 
 # /tw:record-status — 录制工作流进度（只读）
 
-> 仅显式传 `--pilot <任务名>` 时，先读插件 `docs/runtime-pilot.md`，按 `record-driven` 试点分支调用 `tw/runtime_cli.py`。不得进入下方旧流程或读写其指针。
+> 显式 `--pilot <任务名>` 先按插件 `docs/runtime-pilot.md` 执行 `tw/runtime_cli.py route --entry record-status --workflow record-driven --feature <任务名> --project-root <宿主绝对路径>`。按返回动作处理，报错即停，禁止进入下方旧流程或读写其指针。旧入口发现 `_tw` 即停止写入。
 
 > 对应 8 阶段工作流的 `/tw:workflow-status`。两者各读各的状态目录，互不影响。
 

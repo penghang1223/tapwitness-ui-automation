@@ -10,6 +10,8 @@ description: >
 
 # /tw:live-check — 实时验证操作/定位符（免工作流）
 
+> 先按插件 `docs/runtime-pilot.md` 用 `tw/runtime_cli.py route --entry live-check --project-root <宿主绝对路径>` 查询使用范围。 关联 --pilot 时同时传 --workflow 和 --feature，记录具名任务和尝试号。 禁止推进阶段、改写任务状态或当前指针。
+
 > 与 `/tw:dump-page` 的关系：dump-page 抓**页面结构**（静态观察），live-check 做**动作验证**
 > （动态确认——点了/输入了是否生效）。定位符没把握时先 dump 拿真实 name，再 live-check 验命中。
 

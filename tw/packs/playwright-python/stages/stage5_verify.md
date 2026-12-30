@@ -1,5 +1,7 @@
 # 阶段 5：本地验证（Playwright 域）
 
+> 通用阶段注册表 tw/protocols/stage-registry.md §6.4。从磁盘重读 stage3/stage4，核实本轮代码及断言。
+
 ## 目标
 用例真跑通，不是"看起来能跑"。失败时走探查-修复循环，用事实（trace/截图/DOM）定位，不猜。
 
@@ -79,6 +81,9 @@ python -I <plugin>/tw/packs/playwright-python/tools/check_code_boundary.py \
 输出追加进 `stage5_verify.log`（`[边界复检] error N / warning M / 已豁免 K` + 明细）。
 **error > 0 → 补 PO 方法把定位/取值收回去，再跑一次确认仍绿**；不许带着穿透进阶段 6。
 无失败轮次（首跑即全绿）时本步跳过，在 log 里写 `[边界复检] 跳过（无循环内改动）`。
+
+## 审查门判据
+逐项核对覆盖与执行证据，缺结果时阻止进入后续阶段。
 
 ## 反模式
 - ❌ 盲改定位符跑完整测试 → ✅ 先抓现场分析再改

@@ -52,6 +52,12 @@ frontend:                                         # 可选：源码证据通道�
   version_ref: ""                                 # 可选：与部署版本对应的 tag/commit；空 = 未锁定
 ---
 
+# 反馈由仓库级 project_profile.md 统一处理。以下为根配置示例。
+# feedback_channel:
+#   issue_repo: "penghang1223/tapwitness-ui-automation"
+#   issue_url: ""
+#   auto_submit: false
+
 # 项目约定（阶段 4 生成代码时必须遵循）
 
 <!-- 混合子系统按端分节：# 项目约定（web 端）/ # 项目约定（app 端）；单端保持平铺。

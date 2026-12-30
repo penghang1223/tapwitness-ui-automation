@@ -46,11 +46,11 @@ def c_skill_frontmatter():
             names.append(m.group(1))
         if not re.search(r"^description:", fm, re.M):
             errs.append(d.name + ": 缺 description")
-    if len(dirs) != 32:
-        errs.append("命令数 %d ≠ 32" % len(dirs))
+    if len(dirs) != 34:
+        errs.append("命令数 %d ≠ 34" % len(dirs))
     if len(set(names)) != len(names):
         errs.append("命令名重复")
-    return (not errs), ("PASS / 32 个 SKILL.md frontmatter 一致") if not errs \
+    return (not errs), ("PASS / 34 个 SKILL.md frontmatter 一致") if not errs \
         else "FAIL / " + "; ".join(errs[:5])
 
 
@@ -61,9 +61,9 @@ def c_readme_consistency():
     missing_packs = [p for p in packs if p not in text]
     plugin = json.loads(read(ROOT / ".claude-plugin" / "plugin.json"))
     version = str(plugin.get("version") or "")
-    ok = (not missing and not missing_packs and "32" in text and
+    ok = (not missing and not missing_packs and "34" in text and
           bool(version) and version in text)
-    return ok, ("PASS / README 覆盖 32 命令 + 4 域包 + v%s" % version) if ok else \
+    return ok, ("PASS / README 覆盖 34 命令 + 4 域包 + v%s" % version) if ok else \
         "FAIL / 缺命令 %s 缺域包 %s 版本 %s" % (missing[:4], missing_packs, version)
 
 
@@ -187,7 +187,8 @@ def c_no_cross_import():
 def c_tool_hygiene():
     # 动态发现所有工具脚本：新增工具自动纳入卫生检查。
     scripts = sorted(TOOLS.glob("*.py")) + sorted(REC_TOOLS.glob("*.py"))
-    need_root = [p for p in scripts if p.name != "gen_handoff.py"]
+    # The style scanner only reads caller-supplied paths and has no plugin resources.
+    need_root = [p for p in scripts if p.name != "check_test_style.py"]
     bad = []
     for p in scripts:
         text = read(p)

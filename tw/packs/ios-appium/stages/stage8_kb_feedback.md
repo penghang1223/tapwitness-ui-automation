@@ -1,8 +1,13 @@
 # 阶段 8：知识反哺（iOS Appium 域）
 
+域层反馈统一由 `/tw:feedback` 调用 `tw/tools/submit_feedback.py`，先本地入队并预览，凭已核对的 Issue 链接登记提交结果。
+
 ## 目标
 闭环：本 feature 产生的**业务知识**写回 KB；工程知识已在各 Exit Gate 落到
 profile/pitfalls。
+
+## 前置输入
+读取开发报告、本轮回写记录、项目约定及反馈台账。
 
 ## 步骤
 1. 汇总待反哺：阶段 1 标注"KB 无覆盖、本项目新补"的知识；三层路由判为业务层的条目；
@@ -21,6 +26,9 @@ profile/pitfalls。
 ## 产出要求（stage8_kb_feedback.md）
 反哺清单（条目×类型×目标×状态）+ KB 更新记录 + 三层回写总核对；
 greenfield 项目另附约定回填表（5 维 / 依据文件 / 与 §0 是否一致）。
+
+## 审查门判据
+本地动作逐项有据。远端结果未知时登记待核对，单列外部待办。
 
 ## Exit Gate 输入
 - 产出物：stage8_kb_feedback.md

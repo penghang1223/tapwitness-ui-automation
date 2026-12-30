@@ -4,12 +4,18 @@
 > 负面断言约束、DB 五条纪律、业务封装、排除项、一用例一主断言）定义在
 > `tw/protocols/assertion-protocol.md`。本文件只写 Android Appium 域实现要点。执行前先 Read L0 协议。
 
+## 目标
+将业务依据转成可验证的断言。
+
 ## 前置输入
 - **`tw/protocols/assertion-protocol.md`（L0 断言协议）**
 - stage1_business.md / **stage1_cases.json（逐用例设计断言，断言带 `case_id`）** / stage2_data.md
 - `profile.data_layer.db_assert_channel`
 
 ---
+
+## 步骤
+按以下维度逐条选择证据通道、判定时点和失败处理。
 
 ## 1. 断言三维分类（Android 实现要点）
 

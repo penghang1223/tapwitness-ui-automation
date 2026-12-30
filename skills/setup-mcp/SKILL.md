@@ -8,6 +8,8 @@ description: >
 
 # /tw:setup-mcp — 配置移动端 MCP 工具
 
+> 先按插件 `docs/runtime-pilot.md` 用 `tw/runtime_cli.py route --entry setup-mcp --project-root <宿主绝对路径>` 查询使用范围。 关联 --pilot 时同时传 --workflow 和 --feature，记录具名任务和尝试号。 禁止推进阶段、改写任务状态或当前指针。
+
 ## 何时用
 
 - ✅ 首次使用 Android/iOS 域包，需要配置 MCP

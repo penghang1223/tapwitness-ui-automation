@@ -34,6 +34,10 @@ import re
 import sys
 from pathlib import Path, PurePosixPath
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 # ---- 内置默认（= v1 硬编码，schema 冻结）----
 STAGE_KEYS = [
     "1_business", "2_data", "3_assertion", "4_case",
@@ -55,6 +59,8 @@ PLUGIN_ROOT = Path(__file__).resolve().parent.parent.parent  # tw/tools/x.py -> 
 sys.path.insert(0, str(PLUGIN_ROOT / "tw"))
 from runtime.context import check_version, frontmatter, pack_info, resolve, validate_slots
 from runtime.contracts import load_yaml
+from runtime.capability import audit_slots, stage_cli
+from runtime.store import is_relative_to
 from workflows.standard import policy
 
 errors = []
@@ -84,7 +90,10 @@ def parse_iso(value):
 def load_pack_artifacts(pack_manifest_path):
     """显式指定的清单无效时禁止回退到默认产物。"""
     try:
-        manifest = load_yaml(Path(pack_manifest_path).read_text(encoding="utf-8"))
+        data = load_yaml(Path(pack_manifest_path).read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("域包产物清单必须为对象")
+        manifest = data
         check_version(manifest, "pack")
         validate_slots(manifest, len(STAGE_KEYS), "file")
         return {key: manifest["artifacts"][str(i)] for i, key in enumerate(STAGE_KEYS, 1)}
@@ -93,17 +102,20 @@ def load_pack_artifacts(pack_manifest_path):
         return None
 
 
-def validate_feature(feat_dir, artifacts, profile=None):
+def validate_feature(feat_dir, artifacts, profile=None, *, state_file=None):
     feature = feat_dir.name
-    state_file = feat_dir / "state.json"
+    state_file = state_file or feat_dir / "state.json"
     try:
-        state = json.loads(state_file.read_text(encoding="utf-8"))
+        state = json.loads((state_file).read_text(encoding="utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
-        err(feature, f"state.json 非法 JSON: {e}")
+        err(feature, f"state.json 无法解析: {e}")
         return None
 
     if not isinstance(state, dict):
         err(feature, "state.json 顶层不是对象")
+        return None
+    if "_tw" in state:
+        err(feature, "试点状态请使用 runtime_cli.py validate")
         return None
     if profile:
         try:
@@ -122,6 +134,8 @@ def validate_feature(feat_dir, artifacts, profile=None):
         err(feature, f"feature 字段 '{state.get('feature')}' 与目录名不一致")
     if not parse_iso(state.get("created", "")):
         err(feature, f"created 不是合法 ISO-8601: {state.get('created')!r}")
+    if state.get("mode", "manual") not in ("manual", "semi-auto", "full-auto"):
+        err(feature, f"mode 非法: {state.get('mode')!r}")
     current_stage = state.get("current_stage")
     if type(current_stage) is not int or not 1 <= current_stage <= 9:
         err(feature, f"current_stage 非法: {current_stage!r}（应为 1-9 整数）")
@@ -148,6 +162,8 @@ def validate_feature(feat_dir, artifacts, profile=None):
         if not isinstance(st, dict):
             err(feature, f"{key} 不是对象")
             continue
+        if "review_needed" in st and type(st["review_needed"]) is not bool:
+            err(feature, f"{key} review_needed 必须是布尔")
         status = st.get("status")
         if not isinstance(status, str) or status not in STATUS_ENUM:
             err(feature, f"{key} status 非法: {status!r}")
@@ -157,8 +173,8 @@ def validate_feature(feat_dir, artifacts, profile=None):
             hi = "MISSING"
         else:
             hi = st["human_intervention"]
-            if hi not in (True, False, None):
-                err(feature, f"{key} human_intervention 非法: {hi!r}")
+            if hi is not None and type(hi) is not bool:
+                err(feature, f"{key} human_intervention 必须为布尔或 null，拒绝字符串和数字: {hi!r}")
         if hi != "MISSING":
             if status in ("done", "skipped") and hi is None:
                 err(feature, f"{key} status={status} 但 human_intervention=null（已执行阶段必须记录 true/false）")
@@ -191,10 +207,11 @@ def validate_feature(feat_dir, artifacts, profile=None):
             9,
         )
         # 特殊路径：阶段 5 failed 时 current_stage 回拨到 4
-        if statuses["5_verify"] == "failed" and first_unfinished == 5:
+        if (statuses["5_verify"] == "failed" and first_unfinished == 5
+                and state.get("mode", "manual") != "full-auto"):
             first_unfinished = 4
         if current_stage != first_unfinished:
-            err(feature, f"current_stage={current_stage} 与阶段状态不自洽（按状态应为 {first_unfinished}）")
+            err(feature, f"current_stage={current_stage} 与阶段状态不自洽（应为 {first_unfinished}）")
 
     # ---- bypasses ↔ skipped ----
     bypass_stages = set()
@@ -203,8 +220,8 @@ def validate_feature(feat_dir, artifacts, profile=None):
             err(feature, f"bypasses[{i}] 不是对象")
             continue
         s = bp.get("stage")
-        if not isinstance(s, int):
-            err(feature, f"bypasses[{i}].stage 应为 int，实际 {s!r}")
+        if type(s) is not int:
+            err(feature, f"bypass.stage 非法，bypasses[{i}].stage 应为整数，实际 {s!r}")
         else:
             bypass_stages.add(s)
         reason = str(bp.get("reason") or "")
@@ -215,7 +232,7 @@ def validate_feature(feat_dir, artifacts, profile=None):
         if (stages.get(k) or {}).get("status") == "skipped"
     }
     for n in sorted(skipped_nums - bypass_stages):
-        warn(feature, f"阶段 {n}=skipped 但无 bypass 记录")
+        err(feature, f"阶段 {n}=skipped 但无 bypasses 记录")
     for n in sorted(bypass_stages - skipped_nums):
         warn(feature, f"bypass 记录阶段 {n} 但对应阶段状态不是 skipped")
 
@@ -356,6 +373,16 @@ def check_pack(pack_dir, strict=False):
     try:
         manifest = load_yaml(manifest_path.read_text(encoding="utf-8"))
         check_version(manifest, "pack")
+        problems = audit_slots(pack_dir, manifest, "file", DEFAULT_ARTIFACTS)
+        recall = manifest.get("kb", {}).get("recall_protocol")
+        if recall and (not isinstance(recall, str)
+                       or not is_relative_to((pack_dir / recall).resolve(), pack_dir.resolve())
+                       or not (pack_dir / recall).is_file()):
+            problems.append("kb.recall_protocol 必须是域包内文件")
+        for issue in problems:
+            print("  ✗ " + issue)
+        if problems:
+            return False
         validate_slots(manifest, len(STAGE_KEYS), "file", allow_stub=True)
     except Exception as e:
         print(f"  ✗ pack.yaml 解析失败: {e}")
@@ -712,7 +739,13 @@ def main():
     parser.add_argument("--check-dump-contract", action="store_true",
                         help="只校验 dump 产物落盘契约（协议存在 + 各域包引用 + 无裸文件名）")
     parser.add_argument("--strict", action="store_true", help="WARNING 也视为失败")
+    parser.add_argument("--check-stage", type=Path, metavar="PACK_DIR", help="仅检查具名阶段与引用")
+    parser.add_argument("--stage", type=int)
     args = parser.parse_args()
+    if args.check_stage is not None or args.stage is not None:
+        if args.check_stage is None or not args.stage:
+            parser.error("请同时提供 --check-stage 和 --stage")
+        return stage_cli(args.check_stage, args.stage)
 
     # ---- 域包自检模式 ----
     if args.check_pack is not None:
@@ -743,7 +776,7 @@ def main():
         workflows_dir = Path.cwd() / ".claude" / "workflows"
     print(f"[INFO] 宿主工作流目录: {workflows_dir}")
     if not workflows_dir.is_dir():
-        print(f"[ERROR] 目录不存在: {workflows_dir}")
+        print(f"[ERROR] 工作流目录不存在: {workflows_dir}")
         return 1
 
     # 产出清单：默认内置，可被 pack manifest 覆盖
@@ -801,7 +834,7 @@ def main():
         print()
 
     if errors:
-        print(f"结果：FAIL（{len(errors)} error / {len(warnings)} warning）")
+        print(f"FAIL：{len(errors)} error / {len(warnings)} warning")
         return 1
     if args.strict and warnings:
         print(f"结果：FAIL --strict（{len(warnings)} warning）")

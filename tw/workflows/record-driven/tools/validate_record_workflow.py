@@ -34,6 +34,10 @@ import re
 import sys
 from pathlib import Path, PurePosixPath
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 # ---- 工作流定义位置 ----
 WORKFLOW_DIR = Path(__file__).resolve().parents[1]          # .../record-driven
 # tw/workflows/record-driven/tools/x.py -> parents[4] = plugin 根（含 tw/）
@@ -42,6 +46,7 @@ WORKFLOW_YAML = WORKFLOW_DIR / "workflow.yaml"
 sys.path.insert(0, str(PLUGIN_ROOT / "tw"))
 from runtime.context import resolve
 from runtime.contracts import load_yaml
+from runtime.capability import audit_slots, stage_cli
 
 policy = importlib.import_module("workflows.record-driven.policy")
 
@@ -81,22 +86,32 @@ def _sorted_stage_nums(stages):
     return sorted((k for k in stages if str(k).isdigit()), key=lambda x: int(str(x)))
 
 
+STAGE_KEYS = list(json.loads((PLUGIN_ROOT / "tw" / policy.TEMPLATE).read_text(
+    encoding="utf-8"))["stages"])
+MAX_STAGE = len(STAGE_KEYS) + 1
+FAILED_ALLOWED = ("4_run", "5_review")
+STAGE_ARTIFACTS = dict(zip(STAGE_KEYS, [
+    ["stage1_record.md"], ["stage2_cases.md", "stage2_cases.json"],
+    ["stage3_plan.md", "stage3_files.md"], ["stage4_run.log"], ["stage5_review.md"],
+]))
+
 def load_workflow_def():
     """校验宿主时使用与定义自检相同的录制契约。"""
-    wf = load_yaml(WORKFLOW_YAML.read_text(encoding="utf-8"))
+    data = load_yaml(WORKFLOW_YAML.read_text(encoding="utf-8"))
+    wf = data
     policy.check_definition(wf)
     keys = [wf["stages"][str(i)]["key"] for i in range(1, policy.END)]
     files = {key: wf["artifacts"][str(i)] for i, key in enumerate(keys, 1)}
     return keys, files, policy.END, wf["failed_allowed"]
 
 
-def validate_feature(feat_dir, stage_keys, artifacts, max_stage, failed_allowed):
+def validate_feature(feat_dir, stage_keys, artifacts, max_stage, failed_allowed, *, state_file=None):
     feature = feat_dir.name
-    state_file = feat_dir / "record_state.json"
+    state_file = state_file or feat_dir / "record_state.json"
     try:
-        state = json.loads(state_file.read_text(encoding="utf-8"))
+        state = json.loads((state_file).read_text(encoding="utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
-        err(feature, f"record_state.json 不是合法 JSON: {e}")
+        err(feature, f"record_state.json 无法解析: {e}")
         return None
     except OSError as e:
         err(feature, f"无法读取 record_state.json: {e}")
@@ -104,6 +119,9 @@ def validate_feature(feat_dir, stage_keys, artifacts, max_stage, failed_allowed)
 
     if not isinstance(state, dict):
         err(feature, "record_state.json 顶层不是对象")
+        return None
+    if "_tw" in state:
+        err(feature, "试点状态请使用 runtime_cli.py validate")
         return None
 
     # ---- 顶层字段 ----
@@ -130,12 +148,12 @@ def validate_feature(feat_dir, stage_keys, artifacts, max_stage, failed_allowed)
 
     mode = state.get("mode")
     if mode not in ("manual", "semi-auto", "full-auto"):
-        warn(feature, f"mode 值异常: {mode!r}（期望 manual/semi-auto/full-auto）")
+        err(feature, f"mode 非法: {mode!r}（期望 manual/semi-auto/full-auto）")
 
     # ---- 阶段键 ----
     stages = state.get("stages")
     if not isinstance(stages, dict):
-        err(feature, "stages 必须是对象")
+        err(feature, "stages 不是对象")
         return state
 
     for key in stage_keys:
@@ -149,8 +167,10 @@ def validate_feature(feat_dir, stage_keys, artifacts, max_stage, failed_allowed)
     for key in stage_keys:
         entry = stages.get(key)
         if not isinstance(entry, dict):
-            err(feature, f"{key} 必须是对象")
+            err(feature, f"{key} 不是对象")
             continue
+        if "review_needed" in entry and type(entry["review_needed"]) is not bool:
+            err(feature, f"{key} review_needed 必须是布尔")
         status = entry.get("status")
         if not isinstance(status, str) or status not in STATUS_ENUM:
             err(feature, f"{key}.status 非法: {status!r}")
@@ -161,7 +181,7 @@ def validate_feature(feat_dir, stage_keys, artifacts, max_stage, failed_allowed)
             continue
         hi = entry.get("human_intervention")
         if hi is not None and not isinstance(hi, bool):
-            err(feature, f"{key}.human_intervention 必须是 bool 或 null，实际 {hi!r}")
+            err(feature, f"{key}.human_intervention 必须为布尔或 null，实际 {hi!r}")
 
         if status in ("done", "skipped") and hi is None:
             err(feature, f"{key} 状态为 {status}，human_intervention 不能为 null")
@@ -189,7 +209,7 @@ def validate_feature(feat_dir, stage_keys, artifacts, max_stage, failed_allowed)
     # ---- 回拨轮次上限（协议规定超限应停止推进等人工介入）----
     rr = (stages.get("3_case") or {}).get("rework_round")
     if rr is not None:
-        if not isinstance(rr, int) or rr < 0:
+        if type(rr) is not int or rr < 0:
             err(feature, f"3_case.rework_round 必须是非负整数，实际 {rr!r}")
         elif rr > REWORK_CAP:
             warn(feature, f"3_case.rework_round={rr} 已超过回拨上限 {REWORK_CAP}"
@@ -197,7 +217,7 @@ def validate_feature(feat_dir, stage_keys, artifacts, max_stage, failed_allowed)
                          "若人工已决定继续修复，忽略此警告")
 
     # ---- current_stage 自洽性 ----
-    if isinstance(cur, int):
+    if type(cur) is int and 1 <= cur <= max_stage:
         first_unfinished = None
         for i, key in enumerate(stage_keys, start=1):
             st = (stages.get(key) or {}).get("status")
@@ -208,14 +228,14 @@ def validate_feature(feat_dir, stage_keys, artifacts, max_stage, failed_allowed)
             if cur != max_stage:
                 err(feature, f"全部阶段已完成，current_stage 应为 {max_stage}，实际 {cur}")
         elif first_unfinished != cur:
-            err(feature, f"current_stage={cur} 与首个未完成阶段 {first_unfinished}（{stage_keys[first_unfinished - 1]}）不一致")
+            err(feature, f"状态不自洽，current_stage={cur} 与首个未完成阶段 {first_unfinished}（{stage_keys[first_unfinished - 1]}）不一致")
 
     # ---- bypasses 与 skipped 对账 ----
     bypasses = state["bypasses"] if isinstance(state.get("bypasses"), list) else []
     bypass_nums = set()
     for b in bypasses:
         if not isinstance(b, dict) or type(b.get("stage")) is not int:
-            err(feature, "bypasses 中的记录必须包含整数 stage")
+            err(feature, "bypass.stage 非法，必须是整数")
         else:
             bypass_nums.add(b["stage"])
     skipped_nums = set()
@@ -313,8 +333,17 @@ def check_workflow_def(strict=False):
         print(f"  ✗ 缺 workflow.yaml: {WORKFLOW_YAML}")
         return False
     try:
-        wf = load_yaml(WORKFLOW_YAML.read_text(encoding="utf-8"))
-        policy.check_definition(wf)
+        data = load_yaml(WORKFLOW_YAML.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("工作流清单顶层不是映射")
+        wf = data
+        if not isinstance(wf.get("stages"), dict) or not isinstance(wf.get("artifacts"), dict):
+            raise ValueError("stages 与 artifacts 均须为对象")
+        try:
+            policy.check_definition(wf)
+        except ValueError as contract_error:
+            print("  ✗ " + str(contract_error))
+            return False
     except Exception as e:
         print(f"  ✗ 无法解析 workflow.yaml: {e}")
         return False
@@ -369,14 +398,9 @@ def check_workflow_def(strict=False):
             print(f"  ✗ W3: 域包不存在: {pack_dir}")
             ok = False
             continue
-        for num in _sorted_stage_nums(stages):
-            entry = stages[num] or {}
-            if not isinstance(entry, dict):
-                continue  # W1 已报错
-            for rel in [entry.get("pack_path")] + list(entry.get("references") or []):
-                if rel and not (pack_dir / rel).exists():
-                    print(f"  ✗ W3: 阶段 {num} 引用文件不存在: {pack}/{rel}")
-                    ok = False
+        for problem in audit_slots(pack_dir, wf, "pack_path", STAGE_ARTIFACTS):
+            print("  ✗ W3: " + problem)
+            ok = False
     # W3R（能力对账，WARNING）：applies_to_packs ↔ 域包 auxiliary.record 双向对账。
     # 正向：适用域包必须声明 record 能力（阶段 1 后处理委托域包录制实现文档）；
     # 反向：声明了 record 的域包应接入 applies_to_packs（否则能力闲置）。
@@ -467,7 +491,13 @@ def main():
     parser.add_argument("--check-workflow", action="store_true",
                         help="只校验工作流自身定义（默认行为）")
     parser.add_argument("--strict", action="store_true", help="WARNING 也视为失败")
+    parser.add_argument("--check-stage", type=Path, metavar="PACK_DIR", help="仅检查具名阶段与引用")
+    parser.add_argument("--stage", type=int)
     args = parser.parse_args()
+    if args.check_stage is not None or args.stage is not None:
+        if args.check_stage is None or not args.stage:
+            parser.error("请同时提供 --check-stage 和 --stage")
+        return stage_cli(args.check_stage, args.stage, WORKFLOW_YAML)
 
     if (args.feature or args.profile) and (args.check_workflow or not args.workflows_dir):
         parser.error("--feature 或 --profile 须与 --workflows-dir 一起用于宿主校验")
@@ -483,7 +513,7 @@ def main():
     workflows_dir = Path(args.workflows_dir).resolve()
     print(f"[INFO] 宿主录制目录: {workflows_dir}")
     if not workflows_dir.is_dir():
-        print(f"[ERROR] 目录不存在: {workflows_dir}")
+        print(f"[ERROR] 工作流目录不存在: {workflows_dir}")
         return 1
 
     states = {}
@@ -525,12 +555,12 @@ def main():
         print()
 
     if errors:
-        print(f"结果：FAIL（{len(errors)} error / {len(warnings)} warning）")
+        print(f"FAIL：{len(errors)} error / {len(warnings)} warning")
         return 1
     if args.strict and warnings:
         print(f"结果：FAIL --strict（{len(warnings)} warning）")
         return 1
-    print(f"结果：PASS（{len(warnings)} warning）")
+    print(f"结果：PASS（{len(warnings)} warning")
     return 0
 
 

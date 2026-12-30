@@ -8,6 +8,8 @@ description: >
 
 # /tw:record — 浏览器操作录制
 
+> 先按插件 `docs/runtime-pilot.md` 用 `tw/runtime_cli.py route --entry record --project-root <宿主绝对路径>` 查询使用范围。 独立使用，收到 --pilot 时停下说明范围。 禁止推进阶段、改写任务状态或当前指针。
+
 ## 何时用
 
 - ✅ 快速生成测试代码骨架（录制用户操作 → 自动生成代码）

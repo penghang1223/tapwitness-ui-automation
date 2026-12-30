@@ -144,6 +144,9 @@ def c_fb_submit_recovery():
     with tempfile.TemporaryDirectory(prefix="twfb-recovery-") as td:
         root = Path(td)
         claude = _fb_fixture(root)
+        profile = claude / "project_profile.md"
+        enabled = profile.read_text(encoding="utf-8").replace("auto_submit: false", "auto_submit: true")
+        profile.write_text(enabled, encoding="utf-8")
         bin_dir = root / "bin"
         bin_dir.mkdir()
         script_body = (
@@ -206,6 +209,7 @@ def c_fb_submit_recovery():
         rc, out = py(*command, "--dry-run", env=env)
         # 空队列无需读取台账，重新加入待提交条目再验证损坏台账。
         _fb_fixture(root)
+        profile.write_text(enabled, encoding="utf-8")
         rc, out = py(*command, "--yes", "--approval", approval, env=env)
         if rc != 1 or "无法读取反馈台账" not in out or read(root / "count") != "1":
             return False, "损坏台账未阻止重复提交：%s" % out

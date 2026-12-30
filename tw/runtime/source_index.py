@@ -7,7 +7,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from .context import WEB
-from .store import digest, inside, require
+from .store import digest, inside, is_relative_to, require
 
 
 class Hooks(HTMLParser):
@@ -113,7 +113,7 @@ def source_index(engine):
         for dep in re.findall(r"""(?:from\s+|require\(\s*)['"]([^'"]+\.vue)['"]""", text):
             child = root / "src" / dep[2:] if dep.startswith("@/") else path.parent / dep
             child = child.resolve()
-            require(child.is_relative_to(root), "前端依赖超出 frontend.root")
+            require(is_relative_to(child, root), "前端依赖超出 frontend.root")
             queue.append((child, depth + 1))
     counts = Counter(hook["value"] for hook in hooks)
     for hook in hooks:

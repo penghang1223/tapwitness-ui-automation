@@ -160,7 +160,8 @@ def render_block(root, mode="repo"):
         "- 有 `/tw:*` 斜杠命令的宿主（Claude Code）：直接执行命令。",
         "- 无斜杠命令的宿主：把 `/tw:<name>` 解析为「读取 `<插件根>/skills/<name>/SKILL.md` 并严格按步骤执行」。",
         "- 插件根解析：`TW_PLUGIN_ROOT` 环境变量 → `skills/<name>/SKILL.md` 的上两级 → 从宿主项目根搜索 `tw/protocols/host-protocol.md`。",
-        "- 状态目录固定为 `.claude/workflows/` 与 `.claude/record-workflows/`，不随宿主改变。",
+        "- 常规目录为 `.claude/workflows/` 与 `.claude/record-workflows/`。显式 `--pilot` 先按 "
+        "`docs/runtime-pilot.md` 执行 `tw/runtime_cli.py route`，具名访问 `.claude/tw-pilot/`。遇到 `_tw` 停止旧写入。",
         "- 工具名差异按 `tw/protocols/host-protocol.md §4` 映射；能力缺失时按同节降级。",
         "",
         "### 8 阶段工作流",

@@ -1,5 +1,7 @@
 # 阶段 4：用例开发（iOS Appium 域）【强制审查门，4a→4b】
 
+> 通用阶段注册表 tw/protocols/stage-registry.md §6.3。按 dump-artifact-protocol.md 保留现场，明确记录定位依据。
+
 ## 目标
 把 stage3 断言清单落成 Page Object + 测试代码。先大纲审查，后写码。
 
@@ -10,6 +12,9 @@
   硬规则不可被约定覆盖，存量冲突记 profile「项目现状偏差」，新代码不沿用）
 - references/page_object_guide.md（**文头三档优先级 + §0 默认风格基线**；定位/滑动/弹窗等 iOS 模式）
 - tools/live_check.md（页面结构未知 / 定位符没把握时的**实时验证**通道，见 4-pre）
+
+## 步骤
+先核对既有实现和定位证据，再按批准的计划提交代码。
 
 ## 4-pre. 页面结构未知时的实时验证（可选，定位反复失败时强制）
 
@@ -67,6 +72,9 @@ KB 无该页 DOM / 定位符没把握 / 上一轮定位反复失败 → 先按 `
 ## 产出要求
 stage4_plan.md（4a）+ 代码 + stage4_files.md（4b，含 PR 清单结果）。
 state 更新时记录 plan_hash 与 review_acknowledged_at（审查留痕）。
+
+## 审查门判据
+4a 核对每一步与断言的落点，确认计划后再开发。
 
 ## Exit Gate 输入
 - 产出物：stage4_plan.md + stage4_files.md

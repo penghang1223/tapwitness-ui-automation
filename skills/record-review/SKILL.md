@@ -24,7 +24,7 @@ description: >
 > 默认走 8 阶段工作流。`/tw:record`（无后缀）是**独立的单次录制工具**，
 > 不属于本工作流的任何阶段。
 
-> 仅显式传 `--pilot <任务名>` 时，先读插件 `docs/runtime-pilot.md`，按 `record-driven` 试点分支调用 `tw/runtime_cli.py`。不得进入下方旧流程或读写其指针。指定阶段须与 plan 返回的阶段 5 一致。
+> 显式 `--pilot <任务名>` 先按插件 `docs/runtime-pilot.md` 执行 `tw/runtime_cli.py route --entry record-review --workflow record-driven --feature <任务名> --project-root <宿主绝对路径>`。仅当 plan 确认阶段 5 且 command 匹配时处理返回动作。出错即停，禁止进入旧流程。旧入口发现 `_tw` 即停止写入。
 
 ## 固定程序（逐步执行，不得跳步）
 
@@ -33,6 +33,8 @@ Read 本 plugin 的 `tw/workflows/record-driven/protocols/gate-protocol.md` 与
 `tw/workflows/record-driven/protocols/state-protocol.md`，执行 Gate Check 节（N=5）：读
 `.claude/record-workflows/.current` → `<feature>/record_state.json`，
 四分支校验 `current_stage`（含阶段 3 的回拨重跑特殊分支）。不满足 → 报告状态并停止。
+
+> 按 `tw/workflows/record-driven/protocols/gate-protocol.md §3` 核对录制能力与当前实现手册。状态写入延后至 Step 3 完成能力检查。
 
 ### Step 2 解析 profile + 加载工作流定义
 1. 在更新状态前执行 `python -I "<plugin>/tw/runtime_cli.py" resolve --project-root "<项目>" --workflow record-driven --feature "<feature_name>" --legacy`。使用工具虚拟环境和绝对路径，以 `binding.pack` 选择清单，按 `sources.pack` 相对项目 `.claude/` 读取实际配置。歧义或配置错误时停止，不用根包兜底。
@@ -44,7 +46,7 @@ Read 本 plugin 的 `tw/workflows/record-driven/protocols/gate-protocol.md` 与
 
 ### Step 3 加载域包阶段指令
 Read `tw/packs/<pack>/<pack_path>`（+ `references` 声明的附件）；
-Read 域包 `pitfalls.md`，与 profile 项目坑点表合并入工作上下文。
+先用 `tw/runtime_cli.py knowledge --project-root <宿主绝对路径> --pack <pack> --term <阶段关键词>` 检索域包经验，按返回行号核对原文。无匹配可扩读 `pitfalls.md`。保留项目坑点表和本轮必要证据。
 
 ### Step 4 执行阶段指令
 按域包 stage5 指令执行。**用 Agent 工具拉起独立审核子代理**（不传当前对话历史，写代码的 agent 不审自己的代码），审核对象是**阶段 4 跑通后存活下来的最终代码**（含循环内修复的改动，从 stage4_run.log 定位），按 references/code_review_checklist.md 执行五类检查：① PO 规范 ② **断言覆盖逐条对账**（拿 stage2_cases.json 每条用例的每条断言去代码里找，**steps[] 同样逐条对账**——每条 step 找到对应 PO 方法调用，无归属即步骤缺口；不许笼统评估）**②.5 数据准备/清理逐条对账**（拿 `data_plan` 去代码/fixture 找 setup/cleanup 实现；仅后置清理或无 data_source 判阻塞）③ 域包坑点扫描（pitfalls + element_ui_patterns P1~P14）④ 脆弱定位符识别（动态 ID/动态文本/多处匹配/裸 sleep）⑤ 过度设计扫描（比对 references/lean_code_ladder.md 的阶梯）。问题分级：**阻塞**（导致假绿/假失败）/**建议**；**⑤ 类一律「建议」、永不计入阻塞**，且与 ② 冲突时 ② 优先——触及断言数/用例数/PO 边界的建议不得写进报告（豁免清单，见 checklist ⑤ 硬约束）。汇总 stage5_review.md 后**主 agent 复核**子代理的阻塞项判定，误报标注并剔除。回拨重审时先逐条核对上一轮阻塞项是否已修。**需修** → 回拨阶段 3 走整轮（重开发→重执行→重审，rework_round 与阶段 4 失败共用上限）。

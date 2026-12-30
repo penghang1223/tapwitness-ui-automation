@@ -24,7 +24,7 @@ description: >
 > 默认走 8 阶段工作流。`/tw:record`（无后缀）是**独立的单次录制工具**，
 > 不属于本工作流的任何阶段。
 
-> 仅显式传 `--pilot <任务名>` 时，先读插件 `docs/runtime-pilot.md`，按 `record-driven` 试点分支调用 `tw/runtime_cli.py`。不得进入下方旧流程或读写其指针。指定阶段须与 plan 返回的阶段 2 一致。
+> 显式 `--pilot <任务名>` 先按插件 `docs/runtime-pilot.md` 执行 `tw/runtime_cli.py route --entry record-casegen --workflow record-driven --feature <任务名> --project-root <宿主绝对路径>`。仅当 plan 确认阶段 2 且 command 匹配时处理返回动作。出错即停，禁止进入旧流程。旧入口发现 `_tw` 即停止写入。
 
 ## 固定程序（逐步执行，不得跳步）
 
@@ -33,6 +33,8 @@ Read 本 plugin 的 `tw/workflows/record-driven/protocols/gate-protocol.md` 与
 `tw/workflows/record-driven/protocols/state-protocol.md`，执行 Gate Check 节（N=2）：读
 `.claude/record-workflows/.current` → `<feature>/record_state.json`，
 四分支校验 `current_stage`（含阶段 3 的回拨重跑特殊分支）。不满足 → 报告状态并停止。
+
+> 按 `tw/workflows/record-driven/protocols/gate-protocol.md §3` 核对录制能力与当前实现手册。状态写入延后至 Step 3 完成能力检查。
 
 ### Step 2 解析 profile + 加载工作流定义
 1. 在更新状态前执行 `python -I "<plugin>/tw/runtime_cli.py" resolve --project-root "<项目>" --workflow record-driven --feature "<feature_name>" --legacy`。使用工具虚拟环境和绝对路径，以 `binding.pack` 选择清单，按 `sources.pack` 相对项目 `.claude/` 读取实际配置。歧义或配置错误时停止，不用根包兜底。
@@ -44,7 +46,7 @@ Read 本 plugin 的 `tw/workflows/record-driven/protocols/gate-protocol.md` 与
 
 ### Step 3 加载域包阶段指令
 Read `tw/packs/<pack>/<pack_path>`（+ `references` 声明的附件）；
-Read 域包 `pitfalls.md`，与 profile 项目坑点表合并入工作上下文。
+先用 `tw/runtime_cli.py knowledge --project-root <宿主绝对路径> --pack <pack> --term <阶段关键词>` 检索域包经验，按返回行号核对原文。无匹配可扩读 `pitfalls.md`。保留项目坑点表和本轮必要证据。
 
 ### Step 4 执行阶段指令
 按域包 stage2 指令执行。**先确定派生模式**：`--single` = 只输出录制的这一条用例（跳过拆解与派生，依据收集降为尽力而为，json 写 `expansion_mode: "single"`）；手动进入且未带参数时**必须先问用户**（full 完整用例集 / single 只开发这条），自动模式未传参默认 full。full 模式：2a 拆解（录制操作序列 → 独立场景，五个操作类型：创建/读取/更新/删除/状态流转）；2b **依据收集三路**（KB 业务规则 > 页面 DOM 反推 > 存量用例中英双语查重），三路皆空必须**显式降级**并标注缺口，**禁止凭空编造边界值**；2c 派生正向变体+边界+负面（每条必须填 evidence，不做笛卡尔积）；2d 每条用例挂断言清单（UI/DB/API 三路由，DB 断言前先 DESCRIBE）；2e 数据计划（每条用例 data_source/setup/cleanup/isolation_key；前置清理保证幂等，禁止依赖录制残留数据）；2f 产出 stage2_cases.md + stage2_cases.json（格式以 tw/protocols/case-expansion-protocol.md §4 为准）。两种模式审查门都强制（single 展示轻量：1 条用例+断言清单；single 另需**机械核对**——steps 与 stage1_record.md 操作序列逐条计数比对，数量不符即告警，禁止静默进审查门）。

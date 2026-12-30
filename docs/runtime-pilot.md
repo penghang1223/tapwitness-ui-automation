@@ -17,6 +17,32 @@
 | `/tw:workflow-status --pilot waybill` 或 `/tw:record-status --pilot waybill` | 只读 `plan` 和 `validate`，不执行返回的动作 |
 | 13 个阶段命令加 `--pilot waybill` | 先 `plan`，只允许与返回的 `command` 相同的命令。处理本阶段，即使阶段成功也不自行执行下一阶段 |
 
+## 从命令判断下一步
+
+用下方工具环境运行 `tw/runtime_cli.py entries --project-root "$PROJECT"` 列出入口。把 Skill 的 `--pilot <任务名>` 转为 CLI 的 `--feature <任务名>`，`--entry` 仅传目录名。工作流命令可从名称确定所属线。关联辅助命令时显式给出 `--workflow`。每次只取一次路由，得到写入建议后重读 `plan` 的修订号、证据和门禁。
+
+```sh
+tw_pilot_task route --entry auto
+tw_pilot_task route --entry continue
+tw_pilot_task route --entry ui-test-diagnosis
+tw_pilot_task knowledge --pack playwright-python --term iframe --limit 3
+```
+
+| 意图 | 入口与处理 |
+|---|---|
+| 新建 | new-feature、auto、auto-full、record-feature、record-auto。仅收到 init 建议后核对绑定、模式并显式创建。存在同名旧任务时先对照 |
+| 恢复 | continue、workflow-next、record-auto 按保存模式恢复。两线状态查询只读，workflow-bypass 返回 stop。待审或运行中时先处理待决事项 |
+| 追加 | ui-test-extend 先列影响和复测计划，业务预期变更重新审批。独立实现使用单独的任务和变更记录 |
+| 录制 | record 独立使用。record-capture 属于具名录制任务，导入脚本必须重走脚本检查和录制核对 |
+| 诊断 | ui-test-diagnosis、ui-test-lint 仅给出证据和候选。live-check、dump-page 关联时记录 workflow、feature、revision 与 attempt，缺少运行号时明确写“独立观察” |
+| 工程及反馈 | project-init、project-scan 作为工程操作单独执行。env-setup、setup-mcp 先检查可用能力。feedback 先本地预览 |
+
+两条线的阶段入口按清单核对阶段和命令。路由不会初始化工程、启动浏览器或提交结果。缺少具名任务、过期阶段、绑定冲突时停止，禁止自动切换旧任务。旧状态更新脚本遇到 `_tw` 或试点路径时拒绝写入。试点产物新增字段以 [执行证据](runtime-evidence.md) 为准。
+
+插件经验查询按域包读取 `pitfalls.md` 表格，默认最多 5 条，可重复传 `--term` 取交集。返回来源路径、行号、内容 ID 和原文摘要，按需展开对应行。原文变更后重新查询，项目约定与当次失败现场仍需单独核验。
+
+阶段 8 和录制审核发现可复用经验时，按 [反馈入口](../skills/feedback/SKILL.md) 用 `tw/tools/submit_feedback.py --project-root "$PROJECT" --enqueue "阶段" "现象" "根因" "对策" "平台" "$FEATURE"` 先写本地。传入前先脱敏。已确认的远端链接和结果未知的提交都进入台账，未知结果先核对远端再操作。默认关闭主动提交。框架发布后按已吸收标识核对版本，单独标注已吸收。
+
 ## 工具准备
 
 按[安装说明](install.md)准备独立工具环境。`TW_PLUGIN` 为本插件根，`PROJECT` 为测试项目根，`TW_VENV` 为工具环境，`HOST_PYTHON` 为宿主项目已配置 pytest 的解释器。均用绝对路径。工具环境要求 Python 3.9+ 与 [PyYAML](../tw/runtime/requirements.txt)。宿主 `.claude/project_profile.md` 必须有合法的 YAML 头，选中的包须为 `playwright-python`。新建录制任务还要求所选配置提供有效的 HTTP 或 HTTPS `run.base_url`。

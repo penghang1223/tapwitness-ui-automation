@@ -8,11 +8,13 @@ description: >
 
 # /tw:record-auto <feature_name> — 自动推进录制驱动工作流
 
-> 仅显式传 `--pilot <任务名>` 时，先读插件 `docs/runtime-pilot.md`，按 `record-driven` 试点分支调用 `tw/runtime_cli.py`。不得进入下方旧流程或读写其指针。
+> 显式 `--pilot <任务名>` 先按插件 `docs/runtime-pilot.md` 执行 `tw/runtime_cli.py route --entry record-auto --workflow record-driven --feature <任务名> --project-root <宿主绝对路径>`。按返回动作处理，报错即停，禁止进入下方旧流程或读写其指针。旧入口发现 `_tw` 即停止写入。 显式 --full 和 --single 原样传递，恢复沿用已保存的模式。
 
 > 对应 8 阶段工作流的 `/tw:auto`（半自动）与 `/tw:auto-full`（全自动）。
 > 阶段清单见本 plugin `tw/workflows/record-driven/workflow.yaml`；门禁见
 > `tw/workflows/record-driven/protocols/gate-protocol.md`。
+
+每轮进入前记录阶段号 N，回拨后重新读盘。按录制协议 §5.4 执行，3 类必须停的场景遇到任一项就终止推进并报告。停止格式包括阻塞位置、证据、人工动作和恢复入口。新一轮会导致 `rework_round > 2` 时先停，禁止继续写代码。
 
 ## 何时用
 

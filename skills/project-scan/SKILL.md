@@ -9,6 +9,9 @@ description: >
 
 # /tw:project-scan — 项目/子系统探索与工作流组装
 
+
+> 先按插件 `docs/runtime-pilot.md` 用 `tw/runtime_cli.py route --entry project-scan --project-root <宿主绝对路径>` 查询使用范围。 独立使用，收到 --pilot 时停下说明范围。 禁止推进阶段、改写任务状态或当前指针。
+
 > 分步可控：每步产出可见、可中止。全程只读探测，写文件前必须用户确认。
 > 框架文件定位：本 plugin 根目录 `tw/`（相对本 SKILL.md `../../tw/`；
 > 不确定就 Glob 搜 `**/tw/templates/subsystem_profile.template.md`）。
@@ -128,11 +131,8 @@ description: >
   ③ 密码加密方案与所需环境变量（如 CRYPTO_KEY）。
   ⚠️ 安全红线：profile 只记"配置位置+加密方案+环境变量名"，禁写明文密码/密钥
   （profile 进 git；密码应密文存配置文件、密钥走环境变量）** /
-  **feedback_channel 配置（可选覆盖）：框架已内置默认 Issue 通道
-  （tw/protocols/feedback_channel.json，自动加载），一般无需填写；仅当本项目有自己的
-  反馈仓库时才覆盖 ① issue_url ② issue_platform。全自动提交默认开启（auto_submit: true）；
-  如需退回浏览器流程覆盖为 false。token_env 默认 GITLAB_TOKEN（需 api 权限 PAT）。
-  维护者钉钉号/邮箱用于 Issue 不可用兜底。**
+  **feedback_channel** 由根 profile 管理，默认 `auto_submit: false`。核对 `issue_repo` 与
+  `issue_url` 指向同一仓库。默认 GitHub 只做本地预览。按 `/tw:feedback` 的脱敏和回执规则处理。
 - 「项目约定」从代码样本提炼，注明提取来源文件；**混合子系统按端分节写
   （`# 项目约定（web 端）` / `# 项目约定（app 端）`），单端保持平铺**
 - 「项目约定」采样预算（防全库通读）：每个维度（定位符风格/用例结构/命名规范/

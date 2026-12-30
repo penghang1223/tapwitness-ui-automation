@@ -90,7 +90,7 @@ def c_agents_entry():
             errs.append("缺 " + token)
     if "AGENTS.md" not in read(ROOT / "GEMINI.md"):
         errs.append("GEMINI.md 未引用 AGENTS.md")
-    return (not errs), "PASS / AGENTS.md 覆盖 32 命令与跨宿主调用约定" if not errs \
+    return (not errs), "PASS / AGENTS.md 覆盖 34 命令与跨宿主调用约定" if not errs \
         else "FAIL / " + "; ".join(errs)
 
 
@@ -155,7 +155,7 @@ def c_install_host():
             return False, "卸载失败 " + out[:140]
         if any(skills.iterdir()) or (skills.parent / "tw").exists():
             return False, "卸载后仍残留链接"
-        return True, "PASS / 32 技能 + tw 根链接、检查、../../tw 解析、卸载"
+        return True, "PASS / 34 技能 + tw 根链接、检查、../../tw 解析、卸载"
 
 
 def c_project_entry_idempotent():

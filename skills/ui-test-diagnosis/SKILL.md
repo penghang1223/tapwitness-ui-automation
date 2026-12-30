@@ -9,6 +9,8 @@ description: >
 
 # /tw:ui-test-diagnosis — 失败深度诊断
 
+> 先按插件 `docs/runtime-pilot.md` 用 `tw/runtime_cli.py route --entry ui-test-diagnosis --project-root <宿主绝对路径>` 查询使用范围。 关联 --pilot 时同时传 --workflow 和 --feature，记录具名任务和尝试号。 禁止推进阶段、改写任务状态或当前指针。 运行 knowledge --pack <域包> --term <故障关键词>，核对原文行号。修复建议须重新验证。
+
 ## 前置
 
 读 `.claude/project_profile.md`（缺失 → 引导 `/tw:project-scan`）。

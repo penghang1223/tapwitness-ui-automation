@@ -172,6 +172,12 @@ playwright codegen <URL> --target python-pytest \
        只想开发录制的这条 → /tw:record-casegen --single）
 ```
 
+## 产出要求
+交付 stage1_record.md 和已检查的非空录制脚本。
+
+## 审查门判据
+1e 展示顺序和值，漏步先补录。单条模式需明确核对。
+
 ## 反模式
 - ❌ 一次录制里混入正常流程 + 异常操作 → ✅ 只录正向主流程，异常由阶段 2 派生
 - ❌ 录制时随手点无关按钮 → ✅ 冗余操作会污染拆解结果

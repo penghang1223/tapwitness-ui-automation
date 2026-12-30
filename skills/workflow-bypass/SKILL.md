@@ -8,7 +8,7 @@ description: >
 
 # /tw:workflow-bypass <target_stage> <reason> — 跳阶段（留痕）
 
-若指定 `--pilot` 或本次操作面向试点任务，立即停止。试点不允许跳阶段，禁止改动旧流程的当前任务。
+> 显式 `--pilot <任务名>` 先按插件 `docs/runtime-pilot.md` 执行 `tw/runtime_cli.py route --entry workflow-bypass --workflow 8-stage --feature <任务名> --project-root <宿主绝对路径>`。按返回动作处理，报错即停，禁止进入下方旧流程或读写其指针。旧入口发现 `_tw` 即停止写入。 试点仅返回 stop，禁止绕过阶段。
 
 ## 参数
 

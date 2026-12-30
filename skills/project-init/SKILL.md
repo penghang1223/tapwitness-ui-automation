@@ -6,6 +6,8 @@ description: >
 
 # /tw:project-init — 新建测试工程
 
+> 先按插件 `docs/runtime-pilot.md` 用 `tw/runtime_cli.py route --entry project-init --project-root <宿主绝对路径>` 查询使用范围。 独立使用，收到 --pilot 时停下说明范围。 禁止推进阶段、改写任务状态或当前指针。
+
 ## 职责
 为新工程创建可运行的测试骨架，再交给 `/tw:project-scan` 生成 TW 项目配置。现阶段仅提供 Playwright + Python 模板；iOS Appium、Android Appium 与 Airtest 尚无经验证的初始化模板。
 

@@ -1,5 +1,7 @@
 # 阶段 4：用例开发（Playwright 域）【强制审查门】
 
+> 通用阶段注册表 tw/protocols/stage-registry.md §6.3。按 dump-artifact-protocol.md 保留现场，明确记录定位依据。
+
 ## 目标
 把 stage3 断言清单落成 Page Object + 测试代码。先 plan 审查，后写码。
 

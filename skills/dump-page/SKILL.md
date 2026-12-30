@@ -10,6 +10,8 @@ description: >
 
 # /tw:dump-page — 页面 DOM/截图抓取
 
+> 先按插件 `docs/runtime-pilot.md` 用 `tw/runtime_cli.py route --entry dump-page --project-root <宿主绝对路径>` 查询使用范围。 关联 --pilot 时同时传 --workflow 和 --feature，记录具名任务和尝试号。 禁止推进阶段、改写任务状态或当前指针。
+
 ## 参数解析
 
 检查用户输入，判断模式：

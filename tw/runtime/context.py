@@ -6,7 +6,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from .contracts import load_yaml
-from .store import Conflict, digest, inside, read_json, require
+from .store import Conflict, digest, inside, is_relative_to, read_json, require
 
 # Compatibility level implemented by this resolver. Independent of the plugin release.
 CORE_VERSION = "1.5.0"
@@ -124,7 +124,7 @@ def validate_references(tw, pack, definition, file_key):
     for n, entry in definition["stages"].items():
         for name in [entry[file_key], *entry.get("references", []), *entry.get("substeps", [])]:
             target = (folder / name).resolve()
-            require(not Path(name).is_absolute() and target.is_relative_to(tw) and target.is_file(),
+            require(not Path(name).is_absolute() and is_relative_to(target, tw) and target.is_file(),
                     f"stages.{n} 引用不可用: {name}")
 
 
@@ -163,9 +163,9 @@ class Context:
         require(isinstance(configured, str) and configured.strip() and "<" not in configured,
                 "paths.test_root 须为有效测试目录")
         test_root = (root / configured).resolve()
-        require(test_root.is_relative_to(root), "paths.test_root 超出项目目录")
+        require(is_relative_to(test_root, root), "paths.test_root 超出项目目录")
         for name in tests:
-            require(inside(root, name).is_relative_to(test_root),
+            require(is_relative_to(inside(root, name), test_root),
                     f"{name} 不属于已绑定的 paths.test_root")
 
 
@@ -193,7 +193,7 @@ def resolve(tw, profile_path, policy, state=None, subsystem=None, platform=None)
                 f"subsystems.{subsystem}.profile 缺失")
         source = info["profile"]
         path = inside(profile_path.parent, source)
-        require(path.suffix == ".md" and path.is_relative_to(profile_path.parent / "profiles"),
+        require(path.suffix == ".md" and is_relative_to(path, profile_path.parent / "profiles"),
                 "子配置必须位于 profiles/ 下")
         local, _ = frontmatter(path)
         require(local.get("subsystem") == subsystem and local.get("pack") == info.get("pack"),

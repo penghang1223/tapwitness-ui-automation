@@ -10,6 +10,8 @@ description: >
 
 # /tw:env-setup — 运行环境体检与补齐
 
+> 先按插件 `docs/runtime-pilot.md` 用 `tw/runtime_cli.py route --entry env-setup --project-root <宿主绝对路径>` 查询使用范围。 关联 --pilot 时同时传 --workflow 和 --feature，记录具名任务和尝试号。 禁止推进阶段、改写任务状态或当前指针。
+
 > 分步可控：先出「体检报告」（有什么/缺什么/怎么补/不补的影响），**每项经用户确认
 > 才安装或落盘**；已有文件只增量补，不整体覆盖。
 > 框架文件定位：本 plugin 根目录 `tw/`（相对本 SKILL.md `../../tw/`；

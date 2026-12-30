@@ -2,6 +2,8 @@
 
 ## 一、安装框架（每台机器一次）
 
+安装后，用工具环境的 Python 运行 `tw/runtime_cli.py entries --project-root <宿主绝对路径>` 核对已安装的命令。创建与恢复按[具名任务入口表](runtime-pilot.md)选择。运行 `route --entry record` 可核对独立录制的适用范围。
+
 ### 前置
 - Claude Code 已安装（`claude --version` 可用）
 - 有本仓库访问权限（GitHub，或本地克隆）

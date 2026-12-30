@@ -58,7 +58,7 @@
 
 `current_stage` = 第一个 status ∉ {done, skipped} 的阶段号；全部完成则 9。
 
-**特殊规则（唯一例外）**：`5_verify.status == failed` 时，`current_stage` 回拨到 **4**——用例修复后重跑 `/tw:verify`，通过后正常推进。
+**阶段 5 失败**：`5_verify.status == failed` 时，manual 和 semi-auto 回拨到 **4**，full-auto 停在 **5**。用例修复后重跑 `/tw:verify`，通过后正常推进。
 
 ## 4. status 转换约束
 

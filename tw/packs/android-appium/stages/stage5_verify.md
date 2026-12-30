@@ -1,5 +1,10 @@
 # 阶段 5：本地验证（Android Appium 域）
 
+> 通用阶段注册表 tw/protocols/stage-registry.md §6.4。从磁盘重读 stage3/stage4，核实本轮代码及断言。
+
+## 目标
+用真实执行结果验证实现，保留首跑和修复记录。
+
 ## 前置输入
 stage3/4 产出（强制磁盘重读）；profile.run（Grid/本地模式、设备池）；pitfalls.md
 
@@ -23,6 +28,12 @@ stage3/4 产出（强制磁盘重读）；profile.run（Grid/本地模式、设�
    与阶段 4 采集共用同一目录，**同一页不采第二次**。
    7 轮不过 → failed + 回拨 4 + /tw:ui-test-diagnosis
 5. flaky：连跑 3 次；设备差异类 flaky 进 quarantine 台账（stage6）
+
+## 产出要求
+在 stage5_verify.log 记录运行目标、返回码、节点数、失败和未验证原因。
+
+## 审查门判据
+逐项核对覆盖与执行证据，缺结果时阻止进入后续阶段。
 
 ## 反模式
 - ❌ 失败不释放锁就重跑 → ✅ 先 release_device_server_client

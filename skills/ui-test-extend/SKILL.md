@@ -9,6 +9,8 @@ description: >
 
 # /tw:ui-test-extend — 基于已有用例派生新场景
 
+> 先按插件 `docs/runtime-pilot.md` 用 `tw/runtime_cli.py route --entry ui-test-extend --project-root <宿主绝对路径>` 查询使用范围。 关联 --pilot 时同时传 --workflow 和 --feature，记录具名任务和尝试号。 禁止推进阶段、改写任务状态或当前指针。 试点只生成变更计划，列清原场景与新增点的复测范围，触及批准预期须重新审核。
+
 ## 定位
 
 - **独立辅助 skill**：不进 8 阶段 / 录制工作流状态机，不改 `state.json` / `record_state.json`

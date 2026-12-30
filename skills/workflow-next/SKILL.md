@@ -8,7 +8,7 @@ description: >
 
 # /tw:workflow-next — 驱动下一步
 
-> 仅显式传 `--pilot <任务名>` 时，先读插件 `docs/runtime-pilot.md`，按 `8-stage` 试点分支调用 `tw/runtime_cli.py`。不得进入下方旧流程或读写其指针。
+> 显式 `--pilot <任务名>` 先按插件 `docs/runtime-pilot.md` 执行 `tw/runtime_cli.py route --entry workflow-next --workflow 8-stage --feature <任务名> --project-root <宿主绝对路径>`。按返回动作处理，报错即停，禁止进入下方旧流程或读写其指针。旧入口发现 `_tw` 即停止写入。
 
 ## 执行
 

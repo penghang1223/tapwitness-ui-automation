@@ -8,7 +8,11 @@ description: >
 
 # /tw:auto <feature_name> — 半自动模式执行工作流
 
-> 仅显式传 `--pilot <任务名>` 时，先读插件 `docs/runtime-pilot.md`，按 `8-stage` 试点分支调用 `tw/runtime_cli.py`。不得进入下方旧流程或读写其指针。
+> 显式 `--pilot <任务名>` 先按插件 `docs/runtime-pilot.md` 执行 `tw/runtime_cli.py route --entry auto --workflow 8-stage --feature <任务名> --project-root <宿主绝对路径>`。按返回动作处理，报错即停，禁止进入下方旧流程或读写其指针。旧入口发现 `_tw` 即停止写入。
+
+在调用分发器之前记录本轮进入的阶段号 N，返回后按 N 查验实际产物、审查与状态。不得以返回后的指针倒推已经完成的步骤。
+
+仅在已完成阶段退出，且未发生编辑、免审或人工放行时，human_intervention 应保持 false。原有介入依据继续保留。
 
 ## 何时用
 

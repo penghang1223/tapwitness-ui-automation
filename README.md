@@ -4,7 +4,11 @@
 从业务知识出发的「8 阶段工作流」，以及从人工录制出发的「录制驱动工作流」。
 命令恒定（`/tw:*`），技术栈差异由**域包**吸收，项目差异由 **profile** 吸收。
 
+当前插件版本为 **1.50.0**，授权见 [LICENSE](LICENSE)。
+
 ## 架构（三层）
+
+查询 34 个入口的工作流和动作可用 `tw/runtime_cli.py entries --project-root <宿主绝对路径>`。新建、恢复、扩展、录制和诊断分别见[入口说明](docs/runtime-pilot.md)。反馈默认进入本地队列，经脱敏预览、明确授权和回执核对后登记。[反馈操作](skills/feedback/SKILL.md)
 
 ```
 L0 流程内核（本仓库 skills/ + tw/protocols/ + tw/workflows/ + tw/tools/）
@@ -107,7 +111,8 @@ claude plugin install tw@tw-marketplace
 /tw:live-check          附着已打开的应用实时验证一步操作/定位符（免工作流；当前 ios-appium 提供实现）
 /tw:ui-test-extend      基于已有用例派生新场景（只差数据 → parametrize；逻辑不同 → 新建用例）
 /tw:ui-test-lint        测试代码规范扫描与分级修复（先 boundary 后 style；存量补扫；不阻塞工作流）
-/tw:feedback            把踩的坑反哺进域包（全员受益）
+/tw:setup-mcp           核对当前宿主的浏览器、设备和采集能力
+/tw:feedback            本地登记、脱敏预览及反馈提交核对
 ```
 
 ### 录制驱动工作流（从人工录制出发，仅 playwright-python）

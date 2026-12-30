@@ -1,6 +1,7 @@
 """Opt-in, isolated Web pilot. See docs/runtime-pilot.md."""
 
 import argparse
+import copy
 import importlib
 import json
 import re
@@ -13,6 +14,7 @@ sys.path.insert(0, str(TW))  # Also works with python -I.
 from runtime.contracts import code_files, fingerprints, junit
 from runtime.context import resolve
 from runtime.engine import Engine
+from runtime.entries import commands, knowledge, route
 from runtime.evidence import coverage
 from runtime.migration import apply_migration, check_frozen, move_migration
 from runtime.recovery import checkpoint, save_state, validate_inputs
@@ -41,10 +43,16 @@ def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("doctor", "resolve", "inspect", "migrate", "init", "plan", "validate", "submit",
                                            "decide", "run", "retry", "interrupt", "reserve", "release",
-                                           "rollback", "restore", "reconcile", "backup", "recover", "source-index"))
+                                           "rollback", "restore", "reconcile", "backup", "recover", "source-index",
+                                           "entries", "route", "knowledge"))
+    parser.add_argument("--entry", help="Skill 目录名")
+    parser.add_argument("--full", action="store_true", help="record-auto 请求全自动")
+    parser.add_argument("--pack")
+    parser.add_argument("--term", action="append", default=[])
+    parser.add_argument("--limit", type=int, default=5)
     parser.add_argument("--compare", action="store_true", help="比对 execution.json 中的 DOM 钩子")
     parser.add_argument("--project-root", required=True, type=Path)
-    parser.add_argument("--workflow", choices=POLICIES, required=True)
+    parser.add_argument("--workflow", choices=POLICIES)
     parser.add_argument("--feature")
     parser.add_argument("--subsystem")
     parser.add_argument("--platform")
@@ -67,7 +75,12 @@ def parse_args(argv):
     parser.add_argument("--require-pass", action="store_true")
     parser.add_argument("--require-assertions", action="store_true", help="仅接受有逐节点及断言回执的完整通过")
     args = parser.parse_args(argv)
-    if args.action != "reconcile" or args.feature:
+    if args.action not in ("entries", "route", "knowledge"):
+        require(args.workflow, "需要 --workflow")
+    require(not args.entry and not args.full or args.action == "route", "--entry 和 --full 仅用于 route")
+    require(not args.pack and not args.term and args.limit == 5 or args.action == "knowledge",
+            "--pack、--term 和 --limit 仅用于 knowledge")
+    if args.action not in ("reconcile", "entries", "route", "knowledge") or args.feature:
         require(re.fullmatch("[a-z][a-z0-9_]*", args.feature or ""), "feature 需用小写 snake_case")
     require(args.project_root.is_absolute(), "--project-root 需要绝对路径")
     require(not args.legacy or args.action == "resolve", "--legacy 仅可用于 resolve")
@@ -81,7 +94,8 @@ def parse_args(argv):
                 "迁移、回滚及恢复需提供 --source-digest 和 --reason")
     else:
         require(args.source_digest is None, "当前动作不接受 --source-digest")
-    require(args.action == "init" or not (args.mode or args.single), "模式只能在 init 时指定")
+    require(args.action == "init" or (not args.mode and (not args.single or args.action == "route")),
+            "模式仅用于 init，单条还可用于 route")
     require(args.action == "validate" or not (args.require_pass or args.require_assertions),
             "--require-pass 和 --require-assertions 仅用于 validate")
     if args.action == "recover":
@@ -146,6 +160,17 @@ def commit(engine, state, args, signature, result=None):
 
 def dispatch(args):
     root = args.project_root.resolve(strict=True)
+    if args.action == "entries":
+        return dict(entries=commands(TW), read_only=True), 0
+    if args.action == "knowledge":
+        require(args.pack and all(t.strip() for t in args.term), "请给出 --pack 和有效关键词")
+        return knowledge(TW, args.pack, args.term, args.limit), 0
+    if args.action == "route":
+        def read_plan(workflow):
+            request = copy.copy(args)
+            request.action, request.workflow = "plan", workflow
+            return dispatch(request)[0]
+        return route(TW, args, read_plan)
     policy = get_policy(args.workflow)
     if args.action == "reconcile":
         if not args.apply:
@@ -197,6 +222,8 @@ def dispatch(args):
             result = checkpoint(engine, args, map(get_policy, POLICIES))
             return projected(engine, result) if args.action == "recover" else result
     if args.action == "init":
+        legacy = inside(root, f".claude/{policy.DIRECTORY}/{args.feature}")
+        require(not legacy.exists(), "存在同名旧任务，请先 migrate --dry-run 或另选新任务名")
         context.allow_init(args.mode or "manual", engine.record)
         context.check_tests(root, [])
         state = engine.initial(args.mode or "manual", args.single)
@@ -219,7 +246,8 @@ def dispatch(args):
     require(args.revision is not None and args.op_id and re.fullmatch("[a-zA-Z0-9_-]+", args.op_id),
             "每次写入需 --revision 和唯一 --op-id（字母、数字、下划线、短横线）")
     request = {k: v for k, v in vars(args).items()
-               if k not in ("apply", "source_digest", "compare", "require_assertions")}
+               if k not in ("apply", "source_digest", "compare", "require_assertions",
+                            "entry", "full", "pack", "term", "limit")}
     signature = digest({**request, "project_root": str(root)})
     with host_lock(root), locked(engine.directory):
         state = read_json(engine.path)

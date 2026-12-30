@@ -149,6 +149,21 @@ def check_entries(root, errors):
     rows = host_common.command_rows(root)
     if not rows:
         errors.append("ERROR skills/ 下没有命令")
+    if root == ROOT:
+        sys.path.insert(0, str(root / "tw"))
+        from runtime.entries import commands
+        try:
+            registry = commands(root / "tw")
+            if set(registry) != {row[2] for row in rows}:
+                errors.append("ERROR Skill 命令与试点入口表不一致")
+            for name in registry:
+                skill = read(root / "skills" / name / "SKILL.md")
+                if "route --entry " + name + " " not in skill:
+                    errors.append("ERROR 入口缺少具名路由 %s" % name)
+        except (ValueError, KeyError, OSError, TypeError) as exc:
+            errors.append("ERROR 无法读取试点入口定义 %s" % exc)
+        finally:
+            sys.path.pop(0)
     missing = ["/tw:%s" % row[2] for row in rows if "/tw:%s" % row[2] not in agents]
     if missing:
         errors.append("ERROR AGENTS.md 命令表缺少：%s" % missing[:6])

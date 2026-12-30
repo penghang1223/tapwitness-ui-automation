@@ -11,7 +11,7 @@ description: >
 > 框架文件定位：本 plugin 根目录下的 `tw/` 子目录（相对本 SKILL.md 为 `../../tw/`）。
 > 若路径无法确定，用 Glob 搜索 `**/tw/protocols/gate-protocol.md` 定位 plugin 根。
 
-> 仅显式传 `--pilot <任务名>` 时，先读插件 `docs/runtime-pilot.md`，按 `8-stage` 试点分支调用 `tw/runtime_cli.py`。不得进入下方旧流程或读写其指针。指定阶段须与 plan 返回的阶段 7 一致。
+> 显式 `--pilot <任务名>` 先按插件 `docs/runtime-pilot.md` 执行 `tw/runtime_cli.py route --entry report --workflow 8-stage --feature <任务名> --project-root <宿主绝对路径>`。仅当 plan 确认阶段 7 且 command 匹配时处理返回动作。出错即停，禁止进入旧流程。旧入口发现 `_tw` 即停止写入。
 
 ## 固定程序（逐步执行，不得跳步）
 
@@ -19,6 +19,8 @@ description: >
 Read 本 plugin 的 `tw/protocols/gate-protocol.md` 与 `tw/protocols/state-protocol.md`，
 执行 Gate Check 节（N=7）：读 `.claude/workflows/.current` → `<feature>/state.json`，
 四分支校验 `current_stage`。不满足 → 报告状态并停止。
+
+> 按 `tw/protocols/gate-protocol.md §3.1` 核对域包阶段实现与当前手册。状态写入延后至 Step 3 完成能力检查。
 
 ### Step 2 解析 profile（三级，多子系统+混合端支持）
 在更新状态前执行 `python -I "<plugin>/tw/runtime_cli.py" resolve --project-root "<项目>" --workflow 8-stage --feature "<feature_name>" --legacy`。使用工具虚拟环境和绝对路径，以 `binding.pack` 选择清单，按 `sources.pack` 相对项目 `.claude/` 读取实际配置。歧义或配置错误时停止，不用根包兜底。
@@ -30,7 +32,7 @@ Read 本 plugin 的 `tw/protocols/gate-protocol.md` 与 `tw/protocols/state-prot
 ### Step 3 加载域包
 Read 本 plugin 的 `tw/packs/<pack>/pack.yaml`：确认 `stages."7".status == implemented`
 （stub → 告警停止）；Read 其 `file` 指向的阶段指令（+ references/substeps 声明的附件）；
-Read 域包 `pitfalls.md`，与 profile 项目坑点表合并入工作上下文。
+先用 `tw/runtime_cli.py knowledge --project-root <宿主绝对路径> --pack <pack> --term <阶段关键词>` 检索域包经验，按返回行号核对原文。无匹配可扩读 `pitfalls.md`。保留项目坑点表和本轮必要证据。
 
 ### Step 4 执行阶段指令
 按域包 stage7 指令执行。收集 4 项：完成了什么（文件清单）/ 测了什么（UI+DB+API 断言覆盖）/ 踩了什么坑（本 feature 三层回写清单）/ 待确认项；汇总 state.json 中全部 `human_intervention=true` 的介入点。若 `profile.external_sync` 有配置，按其 trigger 执行外部看板同步。

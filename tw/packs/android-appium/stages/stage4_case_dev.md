@@ -1,10 +1,18 @@
 # 阶段 4：用例开发（Android Appium 域）【强制审查门，4a→4b】
 
+> 通用阶段注册表 tw/protocols/stage-registry.md §6.3。按 dump-artifact-protocol.md 保留现场，明确记录定位依据。
+
+## 目标
+先冻结用例大纲，再实现可独立运行的测试。
+
 ## 前置输入
 stage3 产出（强制磁盘重读）；profile「项目约定」（**缺项或 greenfield → 按
 references/app_page_guide.md §0 默认风格基线，plan 里标「默认（§0）」；硬规则不可被约定
 覆盖，存量冲突记「项目现状偏差」，新代码不沿用））；references/app_page_guide.md（**文头
 三档优先级 + §0 默认风格基线**）
+
+## 步骤
+先核对既有实现和定位证据，再按批准的计划提交代码。
 
 ## 4-pre. 获取页面元素信息【强制】
 
@@ -101,6 +109,12 @@ adb -s <device_serial> exec-out screencap -p > .claude/workflows/<feature>/page_
 ### PR 清单
 定位符默认包名 uat / 显式等待无隐式混用 / 包名不写死 / Activity 断言 /
 多端目录正确 / PO 无断言 / teardown 释放锁 / allure 齐全
+
+## 产出要求
+提交 stage4_plan.md 和 stage4_files.md，列出实现位置及覆盖缺口。
+
+## 审查门判据
+4a 核对每一步与断言的落点，确认计划后再开发。
 
 ## 反模式（回写积累）
 - ❌ 定位符写 SIT 包名 → ✅ 默认 uat + 运行时替换

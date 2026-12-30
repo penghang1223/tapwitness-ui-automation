@@ -13,7 +13,13 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from validate_record_workflow import STAGE_KEYS, STAGE_ARTIFACTS, check_stage, check_state_file, load_yaml_dict
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import validate_record_workflow as validator
+from runtime.capability import check_stage as check_slot
+STAGE_KEYS = validator.STAGE_KEYS
+STAGE_ARTIFACTS = validator.STAGE_ARTIFACTS
+MAX_STAGE = validator.MAX_STAGE
+FAILED_ALLOWED = validator.FAILED_ALLOWED
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -34,22 +40,35 @@ def digest(data):
 
 
 def check(path):
-    errors, warnings = [], []
-    check_state_file(path, errors, warnings)
-    if errors:
-        raise StateError("状态校验失败：" + "；".join(errors))
+    # Validate the candidate before replacing the authoritative legacy JSON.
+    validator.errors.clear()
+    validator.warnings.clear()
+    try:
+        validator.validate_feature(path.parent, STAGE_KEYS, STAGE_ARTIFACTS, MAX_STAGE, FAILED_ALLOWED, state_file=path)
+    except (TypeError, AttributeError, KeyError, ValueError, IndexError) as exc:
+        raise StateError(f"状态校验异常 {exc}") from exc
+    if validator.errors:
+        raise StateError("状态校验失败：" + "；".join(validator.errors))
+
+
+def check_stage(pack_dir, stage, errors):
+    return check_slot(pack_dir, stage, errors, validator.WORKFLOW_YAML)
 
 
 def read_snapshot(feature_dir):
+    if "tw-pilot" in feature_dir.resolve().parts:
+        raise StateError("试点目录由 runtime_cli.py 管理，旧入口禁止写入")
     path = feature_dir / STATE_FILE
     if path.is_symlink() or not path.is_file():
         raise StateError("状态文件不存在或是符号链接：%s" % path)
-    check(path)
     data = path.read_bytes()
     try:
         value = json.loads(data.decode("utf-8"))
     except (ValueError, UnicodeError) as exc:
         raise StateError("状态文件无法解析：%s" % exc)
+    if isinstance(value, dict) and "_tw" in value:
+        raise StateError("试点状态由 runtime_cli.py 管理，旧入口禁止写入")
+    check(path)
     return data, value
 
 
@@ -57,8 +76,7 @@ def check_completion_artifacts(feature_dir, pack_dir, stage):
     if pack_dir is None:
         raise StateError("完成阶段必须指定激活域包目录")
     errors = []
-    check_stage(pack_dir, stage, errors)
-    cfg = load_yaml_dict(ROOT / "tw/workflows/record-driven/workflow.yaml", errors, "workflow")
+    cfg = check_stage(pack_dir, stage, errors)
     if errors or cfg is None:
         raise StateError("录制能力检查失败：" + "；".join(errors))
     artifacts = cfg.get("artifacts")

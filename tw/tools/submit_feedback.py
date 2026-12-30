@@ -108,10 +108,12 @@ def load_queue(project_root: Path):
             continue
         if cells and cells[0] in ("日期", "date"):
             continue
+        if len(cells) != len(COLS) and "待提交" in line:
+            raise ValueError(f"第 {idx + 1} 行反馈列数有误，请核对分隔符")
         while len(cells) < len(COLS):
             cells.append("")
         rows.append((idx, cells[: len(COLS)], line))
-    pending = [(i, c) for i, c, _ in rows if "待提交" in c[7]]
+    pending = [(i, c) for i, c, _ in rows if c[7] == "待提交"]
     return path, pending, rows
 
 
@@ -191,13 +193,13 @@ def build_issue(cfg: dict, cells: list, source_project: str):
     return title, body
 
 
-def preview_digest(repo, pending, project_name):
+def preview_digest(repo, pending, project_name, label=DEFAULT_LABEL):
     items = []
     for _, cells in pending:
         title, body = build_issue({}, cells, project_name)
         items.append({"title": title, "body": body,
                       "key": item_key(project_name, cells[6], cells[2])})
-    payload = json.dumps({"repo": repo, "items": items}, ensure_ascii=False, sort_keys=True)
+    payload = json.dumps({"repo": repo, "label": label, "items": items}, ensure_ascii=False, sort_keys=True)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -291,6 +293,8 @@ def submit_pending(project_root, queue_path, pending, ledger, repo, label):
         key = item_key(project_root.name, cells[6], cells[2])
         entry = seen.get(key)
         if entry:
+            if entry.get("repo", repo) != repo:
+                raise ValueError("同一反馈已登记在其他仓库，请先核对原始回执")
             if entry.get("status", "submitted") == "pending":
                 print("ERROR：反馈 %s 的远端提交结果待核对，已停止重试。" % key)
                 print("请在 %s 核对标识 tw-feedback:%s，再用 --resolve 记录结果。" % (repo, key))
@@ -308,6 +312,8 @@ def submit_pending(project_root, queue_path, pending, ledger, repo, label):
         save_ledger(project_root, ledger)
         body += "\n<!-- tw-feedback:%s -->\n" % key
         success, url, err = create_issue(gh, repo, title, body, label)
+        if success and not re.fullmatch(r"https://github\.com/" + re.escape(repo) + r"/issues/[1-9]\d*", url):
+            success, err = False, "返回链接与目标不符，请在目标仓库核对"
         if not success or not url:
             print("ERROR：提交结果待核对：%s" % (err or "未获取 Issue URL"))
             print("请在 %s 核对标识 tw-feedback:%s，再用 --resolve 记录结果。" % (repo, key))
@@ -344,26 +350,105 @@ def resolve_pending(project_root, ledger, key, issue_url, confirm_absent):
     return 0
 
 
+def enqueue(root, cells, ledger):
+    """Append under the same lock as submission. No network or user-specific profile edits."""
+    if any(not isinstance(v, str) or not v.strip() or any(c in v for c in "|\r\n") for v in cells):
+        raise ValueError("请填写完整的单行反馈，字段内禁止换行和竖线")
+    row = [datetime.date.today().isoformat(), *(sanitize(v) for v in cells), "待提交"]
+    if any(len(v) > 500 for v in cells) or len(row[6]) > 80 or len(row[2]) > 80:
+        raise ValueError("任务和现象各限 80 字，其他字段限 500 字，请保留原始说明另行摘要")
+    path, _, existing = load_queue(root)
+    key = item_key(root.name, row[6], row[2])
+    for _, prior, _ in existing:
+        if item_key(root.name, prior[6], prior[2]) == key:
+            if row[1:7] != prior[1:7]:
+                raise ValueError("相同任务和现象已有不同内容，请核对原条目")
+            print("已在队列 %s %s" % (key, prior[7]))
+            return 0
+    if any(item["key"] == key for item in ledger["submitted"]):
+        print("反馈已登记，请核对台账 %s" % key)
+        return 0
+    body = path.read_text(encoding="utf-8") if path.exists() else ""
+    if not body.strip():
+        body = "| " + " | ".join(COLS) + " |\n|" + "---|" * len(COLS) + "\n"
+    if not body.rstrip().splitlines()[-1].strip().startswith("|"):
+        raise ValueError("队列末尾有手写内容，请先核对表格位置")
+    atomic_write(path, body.rstrip("\r\n") + "\n| " + " | ".join(row) + " |\n")
+    print("已加入本地队列 %s" % key)
+    return 0
+
+
+def queue_status(root, feature):
+    """Project the local ledger without sending, locking or modifying the queue."""
+    _, _, rows = load_queue(root)
+    known = {entry["key"]: entry for entry in load_ledger(root)["submitted"]}
+    report = []
+    for index, cells, _ in rows:
+        if feature and cells[6] != feature:
+            continue
+        key = item_key(root.name, cells[6], cells[2])
+        entry = known.get(key, {})
+        status = cells[7]
+        if entry.get("status") == "pending":
+            status = "待核对"
+        elif entry.get("url") and status == "待提交":
+            status = "已提交待回填"
+        report.append(dict(line=index + 1, key=key, status=status,
+                           repo=entry.get("repo"), url=entry.get("url")))
+    print(json.dumps(dict(read_only=True, items=report), ensure_ascii=False))
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--project-root", default=str(Path.cwd()), help="宿主项目根目录（默认 CWD）")
     ap.add_argument("--repo", default=None, help="覆盖目标仓库 owner/repo")
+    ap.add_argument("--status", action="store_true", help="仅查看队列和台账")
+    ap.add_argument("--feature", help="仅查看匹配任务的状态")
     ap.add_argument("--label", default=DEFAULT_LABEL)
     ap.add_argument("--dry-run", action="store_true", help="只预览，不调用 gh（默认）")
     ap.add_argument("--yes", action="store_true", help="真正提交 issue")
     ap.add_argument("--approval", help="预览输出的校验值，提交时必须提供")
     ap.add_argument("--all", action="store_true", help="提交队列全部待提交条目（默认只提交第一条）")
     ap.add_argument("--resolve", metavar="KEY", help="记录待核对反馈的远端结果")
+    ap.add_argument("--enqueue", nargs=6, metavar=("阶段", "现象", "根因", "对策", "平台", "任务"),
+                    help="脱敏后仅写本地队列")
     result = ap.add_mutually_exclusive_group()
     result.add_argument("--issue-url", help="待核对反馈已创建的 Issue URL")
     result.add_argument("--confirm-absent", action="store_true", help="已核实远端未创建，允许重新提交")
     args = ap.parse_args()
 
     project_root = Path(args.project_root).resolve()
+    if not project_root.is_dir():
+        ap.error("请指定已存在的宿主目录")
+    for name in (QUEUE_NAME, LEDGER_NAME, PROFILE_NAME):
+        path = project_root / name
+        if path.is_symlink() or path.parent.is_symlink():
+            ap.error("反馈输入不接受符号链接")
+    if args.dry_run and (args.yes or args.approval or args.resolve):
+        ap.error("预览与正式提交须分开执行")
+    if args.feature and not args.status:
+        ap.error("--feature 仅用于 --status")
+    if args.status:
+        if any((args.enqueue, args.yes, args.approval, args.resolve, args.issue_url,
+                args.confirm_absent, args.dry_run, args.all)):
+            ap.error("--status 仅查询本地状态，需单独执行")
+        return queue_status(project_root, args.feature)
+    if args.enqueue:
+        if any((args.yes, args.approval, args.resolve, args.issue_url, args.confirm_absent, args.dry_run, args.all)):
+            ap.error("--enqueue 仅写本地，需单独执行")
+        (project_root / ".claude").mkdir(exist_ok=True)
+        return locked_action(project_root, lambda ledger: enqueue(project_root, args.enqueue, ledger))
     cfg = parse_frontmatter_channel(project_root)
     repo = args.repo or cfg.get("issue_repo") or DEFAULT_REPO
     issue_url = cfg.get("issue_url") or "https://github.com/%s/issues/new?template=tw-feedback.yml" % repo
-    auto_submit = str(cfg.get("auto_submit", "true")).strip().lower() not in ("false", "off", "no", "0")
+    auto_submit = str(cfg.get("auto_submit", "false")).strip().lower() in ("true", "on", "yes", "1")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*", repo):
+        ap.error("目标仓库应为 owner/repo")
+    platform = cfg.get("issue_platform", "auto").lower()
+    mismatch = cfg.get("issue_url") and not issue_url.startswith("https://github.com/" + repo + "/issues/")
+    if not args.resolve and (platform not in ("auto", "github") or mismatch):
+        ap.error("反馈目标与 GitHub 仓库不一致，请保留本地队列并核对 profile")
     submit = args.yes and not args.dry_run and auto_submit
 
     if (args.issue_url or args.confirm_absent) and not args.resolve:
@@ -397,7 +482,8 @@ def main() -> int:
             print("--- 目标仓库 ---\n%s" % repo)
             print("--- 标题 ---\n%s\n--- 正文 ---\n%s" % (title, body))
             print("--- 人工降级链接 ---\n%s" % prefilled_url(repo, title, body))
-        print("预览校验值：%s" % preview_digest(repo, pending, project_root.name))
+        print("标签：%s" % args.label)
+        print("预览校验值：%s" % preview_digest(repo, pending, project_root.name, args.label))
         print("反馈入口：%s" % issue_url)
         return 0
 
@@ -406,7 +492,7 @@ def main() -> int:
         current = current if args.all else current[:1]
         if not current:
             return 0
-        if args.approval != preview_digest(repo, current, project_root.name):
+        if args.approval != preview_digest(repo, current, project_root.name, args.label):
             print("ERROR：预览校验值缺失或内容已变化，请重新预览。")
             return 1
         return submit_pending(project_root, path, current, ledger, repo, args.label)

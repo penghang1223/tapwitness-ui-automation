@@ -1,5 +1,7 @@
 # 阶段 8：知识反哺（Playwright 域）
 
+域层反馈统一由 `/tw:feedback` 调用 `tw/tools/submit_feedback.py`，先本地入队并预览，凭已核对的 Issue 链接登记提交结果。
+
 ## 目标
 闭环：把本 feature 开发中产生的**业务知识**写回知识库，让下一个 feature（和下一个人）不用重新踩。
 
@@ -63,6 +65,9 @@
 - 「项目现状偏差」条目：<n 条 / 无>
 - greenfield 标记：已摘除（validate --profile 复查无 [greenfield] warning）
 ```
+
+## 审查门判据
+本地动作逐项有据。远端结果未知时登记待核对，单列外部待办。
 
 ## Exit Gate 输入
 - 产出物：stage8_kb_feedback.md

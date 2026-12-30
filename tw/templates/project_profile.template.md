@@ -42,14 +42,10 @@ dashboard:
   path: .claude/workflows/dashboard.md
 
 feedback_channel:                 # 域层反馈提交通道（可选覆盖；不配则自动用框架默认 GitHub 仓库）
+  issue_repo: "penghang1223/tapwitness-ui-automation"
   issue_url: ""                   # 留空=用框架默认 tw/protocols/feedback_channel.json；仅本仓库有独立反馈地址时才填
-  issue_platform: auto            # auto | gitlab | github | bitbucket
-                                  # auto 按 URL 识别（含 /-/issues/new → gitlab）
-  auto_submit: false              # 手动确认；gitlab + token_env 有值 → 直接调 API 建 Issue（不开浏览器）
-                                  # 需要退回浏览器预填流程时设 false
-  token_env: GITLAB_TOKEN         # PAT 所在环境变量名（需该仓库 api 权限）
-  api_url: ""                     # 可选；留空时由 issue_url 自动推导 GitLab API 端点
-  issue_template: ".issue_templates/feedback.md"  # 框架源码仓库内模板路径
+  issue_platform: github
+  auto_submit: false              # 显式启用后仍需核对预览并授权
   maintainer:
     dingtalk: "<可选：维护者钉钉号>"
     email: "<可选：维护者邮箱>"
